@@ -1,0 +1,17 @@
+key.jks
+*.jks
+*.keystore
+android.jar
+app/obj/
+app/lib/
+app/classes.dex
+editor.apk
+*.idsig
+res.zip
+*.bak*
+*.pre_*
+*.old
+fix_*.py
+patch_*.py
+pd_lama/
+__pycache__/
