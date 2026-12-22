@@ -1,0 +1,10 @@
+Package: apkeditor
+Version: 1.3.0
+Architecture: all
+Maintainer: zxnef72-boop <zxnef72-boop@users.noreply.github.com>
+Depends: xvfb, x11vnc, novnc, websockify, python3-tk, python3-pygame, openbox, default-jdk
+Description: Plugin dan alat GUI untuk ApkEditor
+Filename: ./apkeditor_1.3.0_all.deb
+Size: 2668
+SHA256: 85bdb262da90531cc87b2ede7f330dc9bee4cadc46ea44f9ee999efaca314cfe
+
