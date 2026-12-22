@@ -736,7 +736,7 @@ public class Main extends Activity {
 
   static final String kataPy = "False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield abs all any bool bytes chr dict dir enumerate filter float format input int isinstance iter len list map max min next object open ord pow print range repr reversed round set sorted str sum super tuple type zip self __init__ __name__ __main__ append extend insert remove split join strip replace startswith endswith items keys values datetime json math os random re subprocess sys time requests Exception ValueError TypeError KeyError IndexError";
   static final String kataJs = "async await break case catch class const continue debugger default delete do else export extends false finally for function if import in instanceof let new null return super switch this throw true try typeof undefined var while yield Array Boolean Date JSON Map Math Number Object Promise RegExp Set String console log error warn document window getElementById querySelector querySelectorAll createElement appendChild addEventListener innerHTML textContent classList setAttribute setTimeout setInterval fetch then localStorage push pop shift slice splice map filter reduce forEach includes indexOf join split length parseInt parseFloat stringify parse";
-  static final String kataJava = "abstract boolean break byte case catch char class continue default do double else enum extends final finally float for if implements import instanceof int interface long new null package private protected public return short static super switch this throw throws try void volatile while true false String System out println Math Integer List ArrayList Map HashMap Override Exception Activity Context Intent Bundle View TextView Button LinearLayout Toast Log";
+  static final String kataJava = "abstract boolean break byte case catch char class continue default do double else enum extends final finally float for if implements import instanceof int interface long new null package private protected public return short static super switch this throw throws try void volatile while true false String System out println Math Integer List ArrayList Map HashMap Override Exception Activity Context Intent Bundle View TextView Button LinearLayout Toast Log synchronized transient native assert Object StringBuilder Character Long Float Double Boolean Arrays Collections Thread Runnable Handler Looper IOException RuntimeException Throwable File InputStream OutputStream length equals contains indexOf substring split trim replace append toString valueOf parseInt parseFloat size add get put remove clear isEmpty containsKey Canvas Paint Bitmap BitmapFactory Rect RectF Path Color Matrix MotionEvent KeyEvent Window WindowManager Dialog AlertDialog SharedPreferences AssetManager MediaPlayer SoundPool AudioTrack drawBitmap drawRect drawText drawCircle drawLine drawPath setColor setAlpha setStyle setTextSize measureText getWidth getHeight invalidate postInvalidate onCreate onPause onResume onDestroy onDraw onTouchEvent getContext getAssets getResources getActionMasked getX getY setContentView findViewById setOnClickListener addView setText decodeStream createBitmap release start stop pause sout fori foreach ifelse trycatch logd";
   static final String kataWeb = "html head body title meta link style script div span p a img ul ol li table thead tbody tr td th form input button label select option textarea header footer nav main section article aside video audio source canvas iframe br hr strong em small class id href src alt type value name placeholder width height rel content charset viewport onclick onchange oninput color background margin padding border border-radius font-size font-family font-weight text-align text-decoration display flex grid position absolute relative fixed top left right bottom justify-content align-items flex-direction gap overflow opacity transition transform animation box-shadow cursor pointer z-index max-width min-height center solid none block inline-block";
 
   void saran() {
@@ -826,7 +826,7 @@ public class Main extends Activity {
     if (popSaran == null) {
       ScrollView g = new ScrollView(this);
       g.addView(saranIsi);
-      popSaran = new PopupWindow(g, dp(180), dp(40));
+      popSaran = new PopupWindow(g, dp(240), dp(40));
       popSaran.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(HDR));
       popSaran.setOutsideTouchable(true);
       popSaran.setInputMethodMode(PopupWindow.INPUT_METHOD_NEEDED);
@@ -834,7 +834,7 @@ public class Main extends Activity {
     }
     int kosong = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
     saranIsi.measure(kosong, kosong);
-    int tinggi = Math.min(saranIsi.getMeasuredHeight(), dp(200));
+    int tinggi = Math.min(saranIsi.getMeasuredHeight(), dp(260));
     int[] e = new int[2], v = new int[2];
     ed.getLocationInWindow(e);
     sv.getLocationInWindow(v);
@@ -842,11 +842,23 @@ public class Main extends Activity {
     int x = e[0] + ed.getTotalPaddingLeft() + (int) l.getPrimaryHorizontal(k) - ed.getScrollX();
     int y = e[1] + ed.getTotalPaddingTop() + l.getLineBottom(baris);
     if (y + tinggi > v[1] + sv.getHeight()) y -= tinggi + l.getLineBottom(baris) - l.getLineTop(baris);
-    x = Math.max(0, Math.min(x, sv.getWidth() - dp(180)));
-    if (popSaran.isShowing()) popSaran.update(x, y, dp(180), tinggi);
+    x = Math.max(0, Math.min(x, sv.getWidth() - dp(240)));
+    if (popSaran.isShowing()) popSaran.update(x, y, dp(240), tinggi);
     else {
       popSaran.setHeight(tinggi);
       popSaran.showAtLocation(ed, Gravity.NO_GRAVITY, x, y);
+    }
+  }
+
+  static String potongan(String w) {
+    switch (w) {
+      case "sout": return "System.out.println(~);";
+      case "fori": return "for (int i = 0; i < ~; i++) {\n    \n}";
+      case "foreach": return "for (~ : ) {\n    \n}";
+      case "ifelse": return "if (~) {\n    \n} else {\n    \n}";
+      case "trycatch": return "try {\n    ~\n} catch (Exception e) {\n    \n}";
+      case "logd": return "android.util.Log.d(\"app\", ~);";
+      default: return null;
     }
   }
 
@@ -859,6 +871,14 @@ public class Main extends Activity {
           + "  <title>Dokumen</title>\n</head>\n<body>\n  ";
       ed.getText().replace(k - 1, k, atas + "\n</body>\n</html>\n");
       ed.setSelection(k - 1 + atas.length());
+    } else if (a.length() > 0 && ekst().equals("java") && potongan(w) != null) {
+      String t = ed.getText().toString();
+      int awal = t.lastIndexOf('\n', k - 1) + 1, j = awal;
+      while (j < k && (t.charAt(j) == ' ' || t.charAt(j) == '\t')) j++;
+      String isi = potongan(w).replace("\n", "\n" + t.substring(awal, j));
+      int c = isi.indexOf('~');
+      ed.getText().replace(k - a.length(), k, isi.replace("~", ""));
+      ed.setSelection(k - a.length() + c);
     } else if (a.length() > 0 && w.startsWith(a)) {
       ed.getText().replace(k - a.length(), k, w);
       ed.setSelection(k - a.length() + w.length());
@@ -1635,10 +1655,13 @@ public class Main extends Activity {
     final android.app.Dialog d = new android.app.Dialog(this, android.R.style.Theme_Material_Dialog_NoActionBar);
     final android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
     final float dn = dm.density;
-    final android.webkit.WebView w = new android.webkit.WebView(this);
-    w.getSettings().setJavaScriptEnabled(true);
-    w.getSettings().setDomStorageEnabled(true);
-    w.setWebViewClient(new android.webkit.WebViewClient());
+    final Vnc vnc = url.contains("/vnc.html") ? new Vnc(this, 5900) : null;
+    final android.webkit.WebView w = vnc == null ? new android.webkit.WebView(this) : null;
+    if (w != null) {
+      w.getSettings().setJavaScriptEnabled(true);
+      w.getSettings().setDomStorageEnabled(true);
+      w.setWebViewClient(new android.webkit.WebViewClient());
+    }
     d.setCanceledOnTouchOutside(false);
     final android.view.Window win = d.getWindow();
     win.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF1E1E1E));
@@ -1666,7 +1689,7 @@ public class Main extends Activity {
     judul.setTextColor(0xFFCCCCCC);
     judul.setTextSize(13);
     bar.addView(judul, new LinearLayout.LayoutParams(0, WC, 1f));
-    bar.addView(kunci("MUAT", v -> w.reload()));
+    bar.addView(kunci("MUAT", v -> { if (vnc != null) vnc.muat(); else w.reload(); }));
     bar.addView(kunci("PENUH", v -> {
       if (pen[0] == 0) {
         sv[0] = lp.x; sv[1] = lp.y; sv[2] = col.getWidth(); sv[3] = col.getHeight();
@@ -1712,7 +1735,7 @@ public class Main extends Activity {
     });
     kaki.addView(gagang);
     col.addView(bar, new LinearLayout.LayoutParams(MP, WC));
-    col.addView(w, new LinearLayout.LayoutParams(MP, 0, 1f));
+    col.addView(vnc != null ? vnc : w, new LinearLayout.LayoutParams(MP, 0, 1f));
     col.addView(kaki, new LinearLayout.LayoutParams(MP, WC));
     d.setContentView(col);
     lp.width = (int) (dm.widthPixels * 0.92f);
@@ -1722,15 +1745,15 @@ public class Main extends Activity {
     lp.gravity = android.view.Gravity.TOP | android.view.Gravity.LEFT;
     win.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
     win.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
-    d.setOnDismissListener(x -> { w.destroy(); try { term.ctrlC(); } catch (Exception ex) {} });
+    d.setOnDismissListener(x -> { if (w != null) w.destroy(); try { term.ctrlC(); } catch (Exception ex) {} });
     d.setOnKeyListener((dd, key, ev) -> {
-      if (key == android.view.KeyEvent.KEYCODE_BACK && ev.getAction() == android.view.KeyEvent.ACTION_UP && w.canGoBack()) {
+      if (key == android.view.KeyEvent.KEYCODE_BACK && ev.getAction() == android.view.KeyEvent.ACTION_UP && w != null && w.canGoBack()) {
         w.goBack();
         return true;
       }
       return false;
     });
-    w.loadUrl(url);
+    if (w != null) w.loadUrl(url);
     pasang.run();
     d.show();
     pasang.run();
@@ -2454,7 +2477,66 @@ public class Main extends Activity {
     }
   }
 
+  Runnable tungguBuild;
+
+  void buildGame() {
+    final Runnable mulai = () -> {
+      final String d = "/sdcard/EditorPlugins/game/";
+      final File ok = new File(d + "ok"), gagal = new File(d + "gagal");
+      ok.delete();
+      gagal.delete();
+      if (tungguBuild != null) h.removeCallbacks(tungguBuild);
+      bukaTerm();
+      toast("Build dimulai, tunggu sampai game terbuka");
+      term.kirim("touch " + d + "mulai; bash /root/apkbuild/build.sh && [ /sdcard/ISEKAI.apk -nt "
+          + d + "mulai ] && touch " + d + "ok || touch " + d + "gagal");
+      final long batas = System.currentTimeMillis() + 600000;
+      tungguBuild = new Runnable() {
+        @Override public void run() {
+          if (ok.exists()) startActivity(new android.content.Intent(Main.this, Game.class));
+          else if (gagal.exists()) new android.app.AlertDialog.Builder(Main.this, android.R.style.Theme_Material_Dialog_Alert)
+              .setTitle("Build gagal")
+              .setMessage("Lihat pesan error di terminal. Kalau tertulis No such file, /root/apkbuild/build.sh belum ada.")
+              .setPositiveButton("Tutup", null)
+              .show();
+          else if (System.currentTimeMillis() < batas) h.postDelayed(this, 1000);
+        }
+      };
+      h.postDelayed(tungguBuild, 1000);
+    };
+    if (!inTerm && !docs.isEmpty() && aktif().path != null) simpan(() -> mulai.run());
+    else mulai.run();
+  }
+
+  void infoFile() {
+    if (docs.isEmpty() || aktif().path == null) { toast("Buka file dulu"); return; }
+    simpan(() -> {
+      try {
+        File f = new File(aktif().path);
+        String t = baca(f);
+        int baris = 1;
+        for (int i = 0; i < t.length(); i++) if (t.charAt(i) == '\n') baris++;
+        String kata = t.trim();
+        String isi = "Baris: " + baris
+            + "\nKata: " + (kata.isEmpty() ? 0 : kata.split("\\s+").length)
+            + "\nHuruf: " + t.length()
+            + "\nUkuran: " + android.text.format.Formatter.formatShortFileSize(this, f.length())
+            + "\n\n" + f.getAbsolutePath();
+        new android.app.AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(f.getName())
+            .setMessage(isi)
+            .setPositiveButton("Tutup", null)
+            .show();
+      } catch (Exception ex) {
+        toast("Gagal baca file");
+      }
+    });
+  }
+
   void jalanPlugin(final File dir, String perintah, final String buka, final int tunggu) {
+    if (perintah.equals("@info")) { infoFile(); return; }
+    if (perintah.equals("@build")) { buildGame(); return; }
+    if (perintah.equals("@game")) { startActivity(new android.content.Intent(this, Game.class)); return; }
     if (perintah.trim().isEmpty()) { toast("plugin.json: perintah kosong"); return; }
     final String c0 = perintah.replace("{plugin}", q(dir.getAbsolutePath()));
     if (!c0.contains("{file}") && !c0.contains("{dir}")) {

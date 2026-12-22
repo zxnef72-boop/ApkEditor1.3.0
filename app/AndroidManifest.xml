@@ -12,5 +12,9 @@
 </intent-filter>
 </activity>
 <service android:name=".TermService" android:exported="false"/>
-</application>
+  <activity android:name="editor.app.Game" android:process=":game"
+        android:screenOrientation="landscape"
+        android:configChanges="orientation|screenSize|keyboardHidden"
+        android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+  </application>
 </manifest>
