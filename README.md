@@ -35,10 +35,17 @@ Buka file .py (tkinter atau pygame), lalu jalankan plugin
 "Jalankan file ini (GUI VNC)". Jendela tampil di panel Pratinjau.
 Menutup panel menghentikan server otomatis.
 
+## Menjalankan GUI Java (Swing)
+
+Buka file .java, lalu jalankan plugin "Jalankan file ini (Java Swing VNC)".
+Nama kelas utama harus sama dengan nama file dan file tidak boleh memakai
+baris package. Plugin "Demo Java Swing (VNC)" berisi contoh form siap pakai.
+Kompilasi dan jendela pertama bisa butuh beberapa detik di proot.
+
 ## Catatan
 
 - targetSdk 28, jadi untuk GitHub dan sideload, bukan Play Store.
 - Gunakan kunci penandatanganan yang sama di tiap rilis, kalau
   tidak pengguna harus uninstall dulu saat update.
 - Komponen pihak ketiga: proot (GPL) dan libtalloc (LGPL).
-  Tulis lisensi lengkapnya di repo ini.
+  Lisensi lengkap ada di THIRD_PARTY.md.
