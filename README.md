@@ -42,6 +42,21 @@ Nama kelas utama harus sama dengan nama file dan file tidak boleh memakai
 baris package. Plugin "Demo Java Swing (VNC)" berisi contoh form siap pakai.
 Kompilasi dan jendela pertama bisa butuh beberapa detik di proot.
 
+## Build dari source
+
+Source ada di folder `app/`. Build dilakukan di Termux:
+
+    pkg install clang openjdk-17 aapt2 d8 apksigner zip
+    cd app
+    # taruh android.jar (platform 28 atau lebih baru) dan key.jks di folder ini
+    export KS_PASS=password-keystore
+    bash build.sh
+
+Hasilnya `editor.apk`, juga disalin ke `/sdcard/`. Buat kunci sendiri dengan
+`keytool -genkeypair -keystore key.jks -alias key -keyalg RSA -keysize 2048 -validity 10000`.
+Jangan pernah meng-commit `key.jks`. Biner proot dan libtalloc di
+`app/assets/pd` berasal dari proyek aslinya, lihat THIRD_PARTY.md.
+
 ## Catatan
 
 - targetSdk 28, jadi untuk GitHub dan sideload, bukan Play Store.
