@@ -68,12 +68,19 @@ Jangan pernah meng-commit `key.jks`. Biner proot dan libtalloc di
 ## Pasang plugin lewat apt
 
 1. Install APK editor dari halaman Releases.
-2. Buka terminal Ubuntu (proot) di editor, lalu jalankan:
+2. Buka terminal Ubuntu (proot) di editor, lalu pasang sertifikat CA
+   (wajib sebelum menambah repo HTTPS dari GitHub):
+
+~~~bash
+apt update && apt install -y ca-certificates
+~~~
+
+3. Tambahkan repo apt, lalu pasang paketnya:
 
 ~~~bash
 echo 'deb [trusted=yes] https://raw.githubusercontent.com/zxnef72-boop/ApkEditor1.3.0/main/apt ./' > /etc/apt/sources.list.d/apkeditor.list && apt update && apt install -y apkeditor
 ~~~
 
-3. Di editor: menu > Muat ulang.
+4. Di editor: menu > Muat ulang.
 
 Catatan: repo apt ini belum ditandatangani GPG, dan plugin bawaan dengan nama sama akan ditimpa.

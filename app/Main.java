@@ -2746,6 +2746,30 @@ public class Main extends Activity {
       }
     }
 
+    boolean pasangCa(Term t) {
+      try {
+        List<String> cmd = new ArrayList<>(masuk());
+        cmd.add("-c");
+        cmd.add("apt-get update && apt-get install -y --no-install-recommends ca-certificates");
+        ProcessBuilder pb = new ProcessBuilder(cmd);
+        env(pb.environment());
+        pb.directory(root);
+        pb.redirectErrorStream(true);
+        Process p = pb.start();
+        p.getOutputStream().close();
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream(), "UTF-8"))) {
+          String ln;
+          while ((ln = br.readLine()) != null) t.log(ln + "\n");
+        }
+        boolean ok = p.waitFor() == 0 && new File(rfs, "etc/ssl/certs/ca-certificates.crt").exists();
+        t.log("      " + (ok ? hijau("selesai") : "gagal") + "\n");
+        return ok;
+      } catch (Exception e) {
+        t.log("      gagal: " + e.getMessage() + "\n");
+        return false;
+      }
+    }
+
     void konfig() throws IOException {
       tulisFile(new File(rfs, "etc/resolv.conf"), "nameserver 8.8.8.8\nnameserver 1.1.1.1\n");
         new File(rfs, "etc/apt/apt.conf.d").mkdirs();
@@ -2759,7 +2783,7 @@ public class Main extends Activity {
     void pasang(final Term t) {
       new Thread(() -> {
         try {
-          t.log(langkah("1/4", "Menyiapkan proot"));
+          t.log(langkah("1/5", "Menyiapkan proot"));
           bin.mkdirs();
           lib.mkdirs();
           tmp.mkdirs();
@@ -2773,12 +2797,12 @@ public class Main extends Activity {
           boolean pakaiLokal = lokal.exists();
           File tar = pakaiLokal ? lokal : new File(root, "rootfs.tar.gz");
           if (pakaiLokal) {
-            t.log(langkah("2/4", "Pakai /sdcard/rootfs.tar.gz"));
+            t.log(langkah("2/5", "Pakai /sdcard/rootfs.tar.gz"));
           } else {
-            t.log(langkah("2/4", "Mengunduh rootfs"));
+            t.log(langkah("2/5", "Mengunduh rootfs"));
             unduh(ROOTFS_URL, tar, t);
           }
-          t.log(langkah("3/4", "Mengekstrak rootfs"));
+          t.log(langkah("3/5", "Mengekstrak rootfs"));
           final long mulai = System.currentTimeMillis();
           final StringBuilder sisa = new StringBuilder();
           spin = true;
@@ -2812,14 +2836,16 @@ public class Main extends Activity {
           long dtx = (System.currentTimeMillis() - mulai) / 1000;
           t.log("\r      " + hijau("selesai") + String.format(java.util.Locale.US, "  %02d:%02d", dtx / 60, dtx % 60) + "   \n");
           if (!new File(rfs, "usr/bin/env").exists()) throw new IOException("rootfs gagal diekstrak\n" + sisa);
-          t.log(langkah("4/4", "Konfigurasi"));
+          t.log(langkah("4/5", "Konfigurasi"));
           konfig();
           t.log("      " + hijau("selesai") + "\n");
           if (!pakaiLokal) tar.delete();
+          t.log(langkah("5/5", "Memasang ca-certificates"));
+          final boolean ca = pasangCa(t);
           h.post(() -> {
             t.linux = true;
             t.reset();
-            t.cetak("\n\u001b[32mLinux siap.\u001b[0m Coba: apt update && apt install -y python3\n\n");
+            t.cetak("\n\u001b[32mLinux siap.\u001b[0m Coba: apt update && apt install -y python3\n\n" + (ca ? "" : "ca-certificates belum terpasang. Jalankan: apt update && apt install -y ca-certificates\n\n"));
           });
         } catch (Exception e) {
           t.log("\n\u001b[31mGagal:\u001b[0m " + e.getMessage() + "\n");
