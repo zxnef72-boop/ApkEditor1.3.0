@@ -64,3 +64,16 @@ Jangan pernah meng-commit `key.jks`. Biner proot dan libtalloc di
   tidak pengguna harus uninstall dulu saat update.
 - Komponen pihak ketiga: proot (GPL) dan libtalloc (LGPL).
   Lisensi lengkap ada di THIRD_PARTY.md.
+
+## Pasang plugin lewat apt
+
+1. Install APK editor dari halaman Releases.
+2. Buka terminal Ubuntu (proot) di editor, lalu jalankan:
+
+~~~bash
+echo 'deb [trusted=yes] https://raw.githubusercontent.com/zxnef72-boop/ApkEditor1.3.0/main/apt ./' > /etc/apt/sources.list.d/apkeditor.list && apt update && apt install -y apkeditor
+~~~
+
+3. Di editor: menu > Muat ulang.
+
+Catatan: repo apt ini belum ditandatangani GPG, dan plugin bawaan dengan nama sama akan ditimpa.
