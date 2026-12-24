@@ -70,6 +70,7 @@ public class Main extends Activity {
     final Emu emu = new Emu();
     File szf;
     boolean linux;
+    boolean debian;
     TermView view;
     final java.util.concurrent.ExecutorService wr = java.util.concurrent.Executors.newSingleThreadExecutor();
 
@@ -108,6 +109,7 @@ public class Main extends Activity {
 
   Term term;
   Linux lx;
+  Debian deb;
   View barK1, barK2;
   File dir = new File("/sdcard");
   ArrayList<Doc> docs = new ArrayList<>();
@@ -347,6 +349,7 @@ public class Main extends Activity {
       if (ed.length() > 20000) { h.removeCallbacks(tunda); h.postDelayed(tunda, 80); }
     });
     lx = new Linux();
+    deb = new Debian(lx.root);
     term = SESS.isEmpty() ? new Term() : new Term(SESS.get(0));
     TermService.onExit = () -> finish();
     try { TermService.mulai(this); } catch (Throwable t) { toast("Mulai service gagal: " + t); }
@@ -1301,7 +1304,7 @@ public class Main extends Activity {
     if (inTerm) {
       judul.setText("Terminal");
       if (pensil != null) { pensil.setVisibility(View.GONE); tbUrung.setVisibility(View.GONE); tbUlang.setVisibility(View.GONE); }
-      sub.setText(term.linux ? "ubuntu (proot)" : "sh");
+      sub.setText(term.linux ? "ubuntu (proot)" : term.debian ? "debian (proot)" : "sh");
       return;
     }
     Doc d = aktif();
@@ -1938,14 +1941,28 @@ public class Main extends Activity {
     }
     m.add("Ganti nama");
     if (!folder) m.add("Duplikat");
+    m.add("Salin");
+    m.add("Potong");
+    if (folder && clipAsal != null) m.add("Tempel di sini");
     m.add("Salin path");
     m.add("Hapus");
     final String[] it = m.toArray(new String[0]);
-    new AlertDialog.Builder(this).setTitle(x.getName()).setItems(it, (a, i) -> {
+    android.widget.ArrayAdapter<String> ad = new android.widget.ArrayAdapter<String>(this, android.R.layout.select_dialog_item, it) {
+      @Override
+      public View getView(int n, View lama, android.view.ViewGroup induk) {
+        TextView t = (TextView) super.getView(n, lama, induk);
+        Ikon ik = new Ikon(IkonMenu.untuk(it[n]), dp(22));
+        ik.setColorFilter(new android.graphics.PorterDuffColorFilter(t.getCurrentTextColor(), android.graphics.PorterDuff.Mode.SRC_IN));
+        t.setCompoundDrawables(ik, null, null, null);
+        t.setCompoundDrawablePadding(dp(16));
+        return t;
+      }
+    };
+    new AlertDialog.Builder(this).setTitle(x.getName()).setAdapter(ad, (a, i) -> {
       String s = it[i];
       if (s.equals("File baru di sini")) { dl.dismiss(); fileBaru(x); }
       else if (s.equals("Folder baru di sini")) { dl.dismiss(); folderBaru(x); }
-      else if (s.equals("Jadikan root drawer")) { dl.dismiss(); daftar(x); }
+      else if (s.equals("Jadikan root drawer")) daftar(x);
       else if (s.equals("Ganti nama")) gantiNamaBerkas(x, segar);
       else if (s.equals("Duplikat")) {
         File t = namaUnik(x);
@@ -1958,10 +1975,46 @@ public class Main extends Activity {
         toast("Path disalin");
       }
       else if (s.equals("Hapus")) hapusBerkas(x, segar);
+      else if (s.equals("Salin")) ambil(x, false);
+      else if (s.equals("Potong")) ambil(x, true);
+      else if (s.equals("Tempel di sini")) tempelKe(x, segar);
     }).show();
   }
 
   File folderAktif;
+
+  File clipAsal;
+  boolean clipPotong, sedangTempel;
+
+  void ambil(File x, boolean potong) {
+    clipAsal = x;
+    clipPotong = potong;
+    toast((potong ? "Dipotong: " : "Disalin: ") + x.getName());
+  }
+
+  void tempelKe(final File ke, final Runnable segar) {
+    final File asal = clipAsal;
+    final boolean potong = clipPotong;
+    if (asal == null) { toast("Belum ada yang disalin"); segar.run(); return; }
+    if (sedangTempel) { toast("Masih menempel"); segar.run(); return; }
+    sedangTempel = true;
+    toast("Menempel " + asal.getName() + "...");
+    new Thread(() -> {
+      final String galat = Tempel.tempel(asal, ke, potong);
+      runOnUiThread(() -> {
+        sedangTempel = false;
+        if (galat == null) {
+          if (potong) {
+            gantiJalur(asal.getAbsolutePath(), new File(ke, asal.getName()).getAbsolutePath());
+            if (clipAsal == asal) clipAsal = null;
+          }
+          pohonBuka.add(ke.getAbsolutePath());
+        }
+        segar.run();
+        toast(galat == null ? "Ditempel" : galat);
+      });
+    }).start();
+  }
 
   File tujuan(File akar) {
     File f = folderAktif;
@@ -2009,6 +2062,8 @@ public class Main extends Activity {
     return id > 0 ? getResources().getDimensionPixelSize(id) : dp(24);
   }
 
+  android.graphics.Bitmap[] bingkai;
+
   View kepalaGif() {
     android.graphics.Movie m = null;
     try (java.io.InputStream in = getAssets().open("header.gif")) {
@@ -2022,44 +2077,69 @@ public class Main extends Activity {
       android.util.Log.w("editor", "header.gif", e);
     }
     final android.graphics.Movie gif = m;
+    if (bingkai == null && gif != null && gif.width() > 0) {
+      android.graphics.Bitmap[] f = new android.graphics.Bitmap[Math.max(1, gif.duration() / 500)];
+      for (int i = 0; i < f.length; i++) {
+        f[i] = android.graphics.Bitmap.createBitmap(gif.width(), gif.height(),
+            android.graphics.Bitmap.Config.ARGB_8888);
+        gif.setTime(i * 500 + 250);
+        gif.draw(new android.graphics.Canvas(f[i]), 0, 0);
+      }
+      bingkai = f;
+    }
     View v = new View(this) {
+      final android.graphics.Paint cat = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
       @Override
       protected void onDraw(android.graphics.Canvas c) {
-        if (gif == null || gif.width() == 0) return;
-        float k = Math.max(getWidth() / (float) gif.width(), getHeight() / (float) gif.height());
-        int lama = gif.duration() > 0 ? gif.duration() : 1000;
-        gif.setTime((int) (android.os.SystemClock.uptimeMillis() % lama));
-        c.translate((getWidth() - gif.width() * k) / 2, (getHeight() - gif.height() * k) / 2);
+        if (bingkai == null) return;
+        int w = bingkai[0].getWidth(), h = bingkai[0].getHeight();
+        float k = Math.max(getWidth() / (float) w, getHeight() / (float) h);
+        c.translate((getWidth() - w * k) / 2, (getHeight() - h * k) / 2);
         c.scale(k, k);
-        gif.draw(c, 0, 0);
-        postInvalidateDelayed(50);
+        int[] q = Pudar.hitung(android.os.SystemClock.uptimeMillis(), bingkai.length, 500);
+        cat.setAlpha(255);
+        c.drawBitmap(bingkai[q[0]], 0, 0, cat);
+        cat.setAlpha(q[2]);
+        c.drawBitmap(bingkai[q[1]], 0, 0, cat);
+        postInvalidateDelayed(33);
       }
     };
-    v.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
     return v;
   }
 
   final java.util.HashSet<String> pohonBuka = new java.util.HashSet<>();
 
+  android.app.Dialog panel;
+  LinearLayout panelAkar;
+
   void daftar(final File d) {
-    final android.app.Dialog dl = new android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar);
-    LinearLayout akar = new LinearLayout(this);
-    akar.setOrientation(LinearLayout.VERTICAL);
-    akar.setBackgroundColor(BG);
-    dl.getWindow().addFlags(0x80000000);
-    dl.getWindow().setStatusBarColor(0);
-    dl.getWindow().getDecorView().setSystemUiVisibility(
-        View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
-    dl.getWindow().setNavigationBarColor(BAR);
-    akar.addView(kepalaGif(), new LinearLayout.LayoutParams(MP, dp(130) + tinggiStatus()));
+    final boolean lama = panel != null && panel.isShowing();
+    final android.app.Dialog dl = lama ? panel
+        : new android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar);
+    final LinearLayout akar = lama ? panelAkar : new LinearLayout(this);
+    if (lama) akar.removeViews(1, akar.getChildCount() - 1);
+    else {
+      akar.setOrientation(LinearLayout.VERTICAL);
+      akar.setBackgroundColor(BG);
+      dl.getWindow().addFlags(0x80000000);
+      dl.getWindow().setStatusBarColor(0);
+      dl.getWindow().getDecorView().setSystemUiVisibility(
+          View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+      dl.getWindow().setNavigationBarColor(BAR);
+      akar.addView(kepalaGif(), new LinearLayout.LayoutParams(MP, dp(130) + tinggiStatus()));
+    }
     akar.addView(barisPohon(d.getAbsolutePath(), 0xFFFFFFFF, dp(12), null));
 
     LinearLayout tb = new LinearLayout(this);
     tb.setBackgroundColor(HDR);
     if (d.getParentFile() != null)
-      tombolBar(tb, Ikon.NAIK, "Naik", v -> { dl.dismiss(); daftar(d.getParentFile()); });
+      tombolBar(tb, Ikon.NAIK, "Naik", v -> daftar(d.getParentFile()));
     tombolBar(tb, Ikon.FILE_BARU, "File", v -> { dl.dismiss(); fileBaru(tujuan(d)); });
     tombolBar(tb, Ikon.FOLDER_BARU, "Folder", v -> { dl.dismiss(); folderBaru(tujuan(d)); });
+    tombolBar(tb, Ikon.TEMPEL, "Tempel", v -> {
+      File ke = tujuan(d);
+      tempelKe(ke, () -> daftar(d));
+    });
     tombolBar(tb, Ikon.PILIH, "Pilih", v -> { dl.dismiss(); pilihFolder(d); });
     tombolBar(tb, Ikon.TUTUP, "Tutup", v -> dl.dismiss());
     akar.addView(tb, new LinearLayout.LayoutParams(MP, WC));
@@ -2074,6 +2154,9 @@ public class Main extends Activity {
     akar.addView(gulung, new LinearLayout.LayoutParams(MP, 0, 1f));
     isiPohon(list, d, d, dl);
 
+    if (lama) return;
+    panel = dl;
+    panelAkar = akar;
     dl.setContentView(akar);
     android.view.Window w = dl.getWindow();
     w.setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.82), MP);
@@ -2105,7 +2188,7 @@ public class Main extends Activity {
       String t = x.getName();
       list.addView(barisPohon(t, folder ? 0xFFFFFFFF : TXT, dp(12 + 16 * dalam), v -> {
         if (x.isDirectory()) {
-          if (akarPohon(pangkal)) { dl.dismiss(); daftar(x); return; }
+          if (akarPohon(pangkal)) { daftar(x); return; }
           if (!pohonBuka.remove(k)) { pohonBuka.add(k); folderAktif = x; }
           else folderAktif = x.getParentFile();
           isiPohon(list, pangkal, pangkal, dl);
@@ -2160,17 +2243,21 @@ public class Main extends Activity {
   }
 
   String ikonBuild;
+  String folderBuild = "/sdcard";
+  File ikonFile;
   String urlBuild = "";
   boolean fullBuild, blokBuild;
   String folderGame = "";
   android.webkit.WebView wvBuild;
 
   void formBuild() {
-    if (!lx.siap()) { toast("Pasang Terminal Linux dulu"); return; }
-    ikonBuild = null;
+    folderBuild = dir.getAbsolutePath();
+    ikonFile = new File(getFilesDir(), "ikon_" + Integer.toHexString(folderBuild.hashCode()) + ".png");
+    ikonBuild = ikonFile.isFile() ? ikonFile.getAbsolutePath() : null;
     final android.app.Dialog d = new android.app.Dialog(this, android.R.style.Theme_Material_Light_NoActionBar);
     final android.webkit.WebView w = new android.webkit.WebView(this);
     w.getSettings().setJavaScriptEnabled(true);
+    w.getSettings().setDomStorageEnabled(true);
     w.addJavascriptInterface(new JsApk(d), "App");
     d.setContentView(w);
     d.setOnDismissListener(x -> { wvBuild = null; w.destroy(); });
@@ -2186,6 +2273,18 @@ public class Main extends Activity {
   class JsApk {
     final android.app.Dialog d;
     JsApk(android.app.Dialog d) { this.d = d; }
+
+    @android.webkit.JavascriptInterface
+    public String proyek() { return folderBuild; }
+
+    @android.webkit.JavascriptInterface
+    public boolean ada(String n) { return new File(folderBuild, n).isFile(); }
+
+    @android.webkit.JavascriptInterface
+    public boolean adaIkon() { return ikonBuild != null; }
+
+    @android.webkit.JavascriptInterface
+    public void hapusIkon() { if (ikonFile != null) ikonFile.delete(); ikonBuild = null; }
 
     @android.webkit.JavascriptInterface
     public void folder(String f) { folderGame = f; }
@@ -2218,6 +2317,17 @@ public class Main extends Activity {
         if (!k.matches("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+")) { toast("Nama paket tidak valid"); return; }
         if (!v.matches("[0-9A-Za-z._-]+")) { toast("Version name tidak valid"); return; }
         if (!c.matches("[1-9][0-9]{0,8}")) { toast("Version code harus angka"); return; }
+        if (!tpl.equals("game")) {
+          d.dismiss();
+          nefBuild(tpl.equals("blank") ? "blank" : "html", n, k, v, Integer.parseInt(c));
+          return;
+        }
+        if (new File(NefGame.TOOLCHAIN).isDirectory()) {
+          d.dismiss();
+          nefGame(n, k, v, Integer.parseInt(c));
+          return;
+        }
+        if (!lx.siap()) { toast("Toolchain belum ada di " + NefGame.TOOLCHAIN); return; }
         try {
           siapBuild(tpl.equals("game") ? "game" : tpl.equals("blank") ? "blank" : "html", n, k, v, c);
         } catch (Exception e) { toast("Gagal: " + e.getMessage()); return; }
@@ -2242,7 +2352,7 @@ public class Main extends Activity {
       try (InputStream in = getContentResolver().openInputStream(data.getData())) {
         b = android.graphics.BitmapFactory.decodeStream(in, null, o);
       }
-      File f = new File(getFilesDir(), "ikon_build.png");
+      File f = ikonFile != null ? ikonFile : new File(getFilesDir(), "ikon_build.png");
       try (FileOutputStream out = new FileOutputStream(f)) {
         android.graphics.Bitmap.createScaledBitmap(b, 192, 192, true)
             .compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out);
@@ -2271,6 +2381,86 @@ public class Main extends Activity {
         while ((n = in.read(b)) != -1) o.write(b, 0, n);
       }
     }
+  }
+
+  android.app.ProgressDialog layarTunggu(String teks) {
+    android.app.ProgressDialog d = new android.app.ProgressDialog(this);
+    d.setMessage(teks);
+    d.setIndeterminate(true);
+    d.setCancelable(false);
+    d.show();
+    return d;
+  }
+
+  void nefBuild(String tpl, String nama, String pkg, String vname, int vcode) {
+    final String ikon = ikonBuild, url = urlBuild, folder = tpl.equals("html") && urlBuild.isEmpty() ? folderGame : "";
+    final boolean full = fullBuild, blok = blokBuild;
+    final android.app.ProgressDialog dlgBuild = layarTunggu("Membuat APK...");
+    new Thread(() -> {
+      String pesan;
+      try {
+        String dir = "tpl/" + tpl + "/";
+        java.util.Map<String, byte[]> f = new java.util.LinkedHashMap<>();
+        f.put("classes.dex", aset(dir + "classes.dex"));
+        if (tpl.equals("html")) {
+          if (folder.isEmpty()) f.put("assets/index.html", aset(dir + "assets/index.html"));
+          else {
+            if (!new File(folder, "index.html").isFile()) throw new IOException("index.html tidak ada di " + folder);
+            isiFolder(new File(folder), "assets/", f);
+          }
+          f.put("assets/config.txt", (url + "\n" + (full ? "1" : "0") + "\n" + (blok ? "1" : "0") + "\n").getBytes("UTF-8"));
+        }
+        if (ikon != null) {
+          try (InputStream in = new FileInputStream(ikon)) { f.put("res/drawable/icon.png", NefApk.bytes(in)); }
+        }
+        File out = new File("/sdcard/" + nama.replaceAll("[^A-Za-z0-9._ -]", "_") + ".apk");
+        try (InputStream base = getAssets().open("nef/" + tpl + ".apk")) {
+          NefApk.build(base, f, pkg, nama, vname, vcode, NefSign.load(new File("/sdcard/EditorKeys")), out);
+        }
+        pesan = "Selesai: " + out.getPath();
+      } catch (Throwable e) {
+        pesan = "Build gagal: " + e;
+      }
+      final String p = pesan;
+      SH.post(() -> { try { dlgBuild.dismiss(); } catch (Exception abaikan) {} new android.app.AlertDialog.Builder(this).setMessage(p).setPositiveButton("Tutup", null).show(); });
+    }).start();
+  }
+
+  void isiFolder(File d, String awalan, java.util.Map<String, byte[]> ke) throws IOException {
+    File[] isi = d.listFiles();
+    if (isi == null) throw new IOException("tidak bisa membaca " + d);
+    for (File x : isi) {
+      if (x.getName().startsWith(".")) continue;
+      if (x.isDirectory()) isiFolder(x, awalan + x.getName() + "/", ke);
+      else try (InputStream in = new FileInputStream(x)) { ke.put(awalan + x.getName(), NefApk.bytes(in)); }
+    }
+  }
+
+  void nefGame(String nama, String pkg, String vname, int vcode) {
+    final String ikon = ikonBuild, folder = folderGame;
+    final android.app.ProgressDialog dlgBuild = layarTunggu("Mengompilasi game...");
+    new Thread(() -> {
+      String pesan;
+      try {
+        java.util.Map<String, byte[]> f = NefGame.compile(new File(folder), new File(getCacheDir(), "nefgame"));
+        if (ikon != null) {
+          try (InputStream in = new FileInputStream(ikon)) { f.put("res/drawable/icon.png", NefApk.bytes(in)); }
+        }
+        File out = new File("/sdcard/" + nama.replaceAll("[^A-Za-z0-9._ -]", "_") + ".apk");
+        try (InputStream base = getAssets().open("nef/blank.apk")) {
+          NefApk.build(base, f, pkg, nama, vname, vcode, "game.Main", NefSign.load(new File("/sdcard/EditorKeys")), out);
+        }
+        pesan = "Selesai: " + out.getPath();
+      } catch (Throwable e) {
+        pesan = "Build gagal: " + e.getMessage();
+      }
+      final String p = pesan;
+      SH.post(() -> { try { dlgBuild.dismiss(); } catch (Exception abaikan) {} new android.app.AlertDialog.Builder(this).setMessage(p).setPositiveButton("Tutup", null).show(); });
+    }).start();
+  }
+
+  byte[] aset(String nama) throws IOException {
+    try (InputStream in = getAssets().open(nama)) { return NefApk.bytes(in); }
   }
 
   void siapBuild(String tpl, String nama, String pkg, String vname, String vcode) throws IOException {
@@ -2355,6 +2545,7 @@ public class Main extends Activity {
     if (on && termOpen && lx.siap()) { termBaru(); return; }
     bukaTerm();
     term.linux = on;
+    term.debian = false;
     if (on && !lx.siap()) {
       term.destroy();
       term.cetak("\n\u001b[1mMemasang Linux (Ubuntu)\u001b[0m\n\n");
@@ -2385,12 +2576,73 @@ public class Main extends Activity {
     t.setCompoundDrawablePadding(dp(14));
   }
 
+  boolean memasangDebian;
+
+  void modeDebian() {
+    if (memasangDebian) { toast("Debian sedang dipasang"); return; }
+    if (termOpen) {
+      Term baru = new Term();
+      baru.linux = false;
+      baru.debian = true;
+      terms.add(baru);
+      ((android.view.ViewGroup) term.panel.getParent()).addView(baru.panel, new FrameLayout.LayoutParams(MP, MP));
+      pilihTerm(baru);
+    } else {
+      term.destroy();
+      term.clear();
+      term.linux = false;
+      term.debian = true;
+      bukaTerm();
+    }
+    if (!deb.siap()) pasangDebian(term);
+  }
+
+  void pasangDebian(final Term t) {
+    memasangDebian = true;
+    t.destroy();
+    t.clear();
+    t.cetak("Memasang Debian 13, unduhan sekitar 50 MB\n\n");
+    new Thread(() -> {
+      try {
+        lx.bin.mkdirs();
+        lx.lib.mkdirs();
+        lx.tmp.mkdirs();
+        lx.segarkan();
+        lx.unduh(Debian.URL_ROOTFS, deb.arsip, t);
+        t.log("Mengekstrak...\n");
+        lx.hapusRek(deb.rfs);
+        deb.rfs.mkdirs();
+        ProcessBuilder pb = new ProcessBuilder(deb.ekstrak());
+        lx.env(pb.environment());
+        pb.redirectErrorStream(true);
+        Process proses = pb.start();
+        BufferedReader br = new BufferedReader(new InputStreamReader(proses.getInputStream(), "UTF-8"));
+        StringBuilder sisa = new StringBuilder();
+        String ln;
+        int n = 0;
+        while ((ln = br.readLine()) != null) if (n++ < 25) sisa.append(ln).append('\n');
+        br.close();
+        proses.waitFor();
+        if (!new File(deb.rfs, "usr/bin/env").exists()) throw new IOException("ekstrak gagal\n" + sisa);
+        deb.konfig();
+        deb.arsip.delete();
+        h.post(() -> {
+          memasangDebian = false;
+          t.reset();
+        });
+      } catch (Exception e) {
+        t.log("\nGagal: " + e.getMessage() + "\n");
+        h.post(() -> memasangDebian = false);
+      }
+    }).start();
+  }
+
   void aksiMenu(int id) {
     switch (id) {
       case 1: daftar(dir); break;
       case 2: baru(); break;
       case 3: komit(); sinkron(); tanyaNama(null); break;
-      case 4: bukaTerm(); break;
+      case 4: modeDebian(); break;
       case 5: ukuran(fs + 1); break;
       case 6: ukuran(fs - 1); break;
       case 7: modeLinux(true); break;
@@ -2410,8 +2662,8 @@ public class Main extends Activity {
     bg.setColor(HDR);
     bg.setCornerRadius(dp(6));
     col.setBackground(bg);
-    String[] nama = {"Buka file", "File baru", "Simpan sebagai", "Terminal", "Font +",
-        "Font -", "Terminal Linux", "Terminal Android", "Build APK", "Muat ulang"};
+    String[] nama = {"Buka file", "File baru", "Simpan sebagai", "Debian", "Font +",
+        "Font -", "Ubuntu", "Terminal Android", "Build APK", "Muat ulang"};
     int[] tipe = {Ikon.BUKA, Ikon.BARU, Ikon.SIMPAN, Ikon.TERM, Ikon.FONT_PLUS,
         Ikon.FONT_MIN, Ikon.LINUX, Ikon.ANDROID, Ikon.APK, Ikon.MUAT};
     for (int i = 0; i < nama.length; i++) {
@@ -2427,7 +2679,9 @@ public class Main extends Activity {
       col.addView(t, new LinearLayout.LayoutParams(MP, WC));
     }
     tambahPlugin(col, pw);
-    pw.setContentView(col);
+    ScrollView gulungMenu = new ScrollView(this);
+    gulungMenu.addView(col);
+    pw.setContentView(gulungMenu);
     pw.setWidth(WC);
     pw.setHeight(WC);
     pw.setFocusable(true);
@@ -2560,10 +2814,10 @@ public class Main extends Activity {
     m.getMenu().add(0, 1, 0, "Buka file");
     m.getMenu().add(0, 2, 1, "File baru");
     m.getMenu().add(0, 3, 2, "Simpan sebagai");
-    m.getMenu().add(0, 4, 3, "Terminal");
+    m.getMenu().add(0, 4, 3, "Debian");
     m.getMenu().add(0, 5, 4, "Font +");
     m.getMenu().add(0, 6, 5, "Font -");
-    m.getMenu().add(0, 7, 6, "Terminal Linux");
+    m.getMenu().add(0, 7, 6, "Ubuntu");
     m.getMenu().add(0, 8, 7, "Terminal Android");
     m.getMenu().add(0, 9, 8, "Build APK");
     m.setOnMenuItemClickListener(it -> {
@@ -2571,7 +2825,7 @@ public class Main extends Activity {
         case 1: daftar(dir); break;
         case 2: baru(); break;
         case 3: komit(); sinkron(); tanyaNama(null); break;
-        case 4: bukaTerm(); break;
+        case 4: modeDebian(); break;
         case 5: ukuran(fs + 1); break;
         case 6: ukuran(fs - 1); break;
         case 7: modeLinux(true); break;
@@ -2640,6 +2894,10 @@ public class Main extends Activity {
           try (FileOutputStream o = new FileOutputStream(rc, true)) {
             o.write(("\n# prompt-nef\n"
                 + "PS1='\\[\\e[1;32m\\]nef\\[\\e[0m\\] \\[\\e[1;34m\\]\\W\\[\\e[0m\\] $ '\n").getBytes("UTF-8"));
+          }
+        if (!isi.contains("# banner-nef"))
+          try (FileOutputStream o = new FileOutputStream(rc, true)) {
+            o.write("\n# banner-nef\nnef_banner() {\n  local os ram k i\n  os=$(. /etc/os-release 2>/dev/null; echo \"$PRETTY_NAME\")\n  k=$(uname -r)\n  ram=$(awk '/^MemTotal/{t=$2}/^MemAvailable/{a=$2}END{printf \"%d/%d MB\",(t-a)/1024,t/1024}' /proc/meminfo 2>/dev/null)\n  echo\n  printf '\\033[1;31m%s\\033[0m %s\\n' '    ##       ## ##   ' \"nef@editor\"\n  printf '\\033[1;31m%s\\033[0m %s\\n' '   ##       ##   ##  ' \"----------\"\n  printf '\\033[1;31m%s\\033[0m %s\\n' '  ##       ##     ## ' \"OS   ${os:0:30}\"\n  printf '\\033[1;31m%s\\033[0m %s\\n' ' ##       ##       ##' \"Kern ${k:0:30}\"\n  printf '\\033[1;31m%s\\033[0m %s\\n' '  ##     ##       ## ' \"CPU  $(uname -m)\"\n  printf '\\033[1;31m%s\\033[0m %s\\n' '   ##   ##       ##  ' \"RAM  $ram\"\n  printf '\\033[1;31m%s\\033[0m %s\\n' '    ## ##       ##   ' \"Sh   bash ${BASH_VERSION%%(*}\"\n  printf '%22s' ''\n  for i in 1 2 3 4 5 6 7; do printf '\\033[4%sm   ' $i; done\n  printf '\\033[0m\\n\\n'\n}\nnef_banner\n".getBytes("UTF-8"));
           }
         new File(h, ".hushlogin").createNewFile();
       } catch (IOException e) {}
@@ -2780,10 +3038,13 @@ public class Main extends Activity {
       new File(rfs, "root").mkdirs();
     }
 
+    android.app.ProgressDialog muter;
+    void diam(String x) {}
     void pasang(final Term t) {
       new Thread(() -> {
         try {
-          t.log(langkah("1/5", "Menyiapkan proot"));
+          h.post(() -> { muter = new android.app.ProgressDialog(Main.this); muter.setMessage("Menyiapkan Linux..."); muter.setCancelable(false); muter.show(); });
+          diam(langkah("1/5", "Menyiapkan proot"));
           bin.mkdirs();
           lib.mkdirs();
           tmp.mkdirs();
@@ -2792,17 +3053,17 @@ public class Main extends Activity {
           salinAset("pd/bin/loader32", new File(bin, "loader32"), false);
           salinAset("pd/lib/libtalloc.so.2", new File(lib, "libtalloc.so.2"), true);
           salinAset("pd/lib/libandroid-shmem.so", new File(lib, "libandroid-shmem.so"), true);
-          t.log("      " + hijau("selesai") + "\n");
+          diam("      " + hijau("selesai") + "\n");
           File lokal = new File("/sdcard/rootfs.tar.gz");
           boolean pakaiLokal = lokal.exists();
           File tar = pakaiLokal ? lokal : new File(root, "rootfs.tar.gz");
           if (pakaiLokal) {
-            t.log(langkah("2/5", "Pakai /sdcard/rootfs.tar.gz"));
+            diam(langkah("2/5", "Pakai /sdcard/rootfs.tar.gz"));
           } else {
-            t.log(langkah("2/5", "Mengunduh rootfs"));
-            unduh(ROOTFS_URL, tar, t);
+            diam(langkah("2/5", "Mengunduh rootfs"));
+            if (Arrays.asList(getAssets().list("")).contains("rootfs.bin")) salinAset("rootfs.bin", tar, true); else unduh(ROOTFS_URL, tar, t);
           }
-          t.log(langkah("3/5", "Mengekstrak rootfs"));
+          diam(langkah("3/5", "Mengekstrak rootfs"));
           final long mulai = System.currentTimeMillis();
           final StringBuilder sisa = new StringBuilder();
           spin = true;
@@ -2811,7 +3072,7 @@ public class Main extends Activity {
             int i = 0;
             while (spin) {
               long dt = (System.currentTimeMillis() - mulai) / 1000;
-              t.log("\r      " + fr[i++ % 4] + " " + String.format(java.util.Locale.US, "%02d:%02d", dt / 60, dt % 60) + "   ");
+              diam("\r      " + fr[i++ % 4] + " " + String.format(java.util.Locale.US, "%02d:%02d", dt / 60, dt % 60) + "   ");
               try { Thread.sleep(250); } catch (InterruptedException ie) { return; }
             }
           });
@@ -2834,21 +3095,22 @@ public class Main extends Activity {
           spin = false;
           sp.interrupt();
           long dtx = (System.currentTimeMillis() - mulai) / 1000;
-          t.log("\r      " + hijau("selesai") + String.format(java.util.Locale.US, "  %02d:%02d", dtx / 60, dtx % 60) + "   \n");
+          diam("\r      " + hijau("selesai") + String.format(java.util.Locale.US, "  %02d:%02d", dtx / 60, dtx % 60) + "   \n");
           if (!new File(rfs, "usr/bin/env").exists()) throw new IOException("rootfs gagal diekstrak\n" + sisa);
-          t.log(langkah("4/5", "Konfigurasi"));
+          diam(langkah("4/5", "Konfigurasi"));
           konfig();
-          t.log("      " + hijau("selesai") + "\n");
+          diam("      " + hijau("selesai") + "\n");
           if (!pakaiLokal) tar.delete();
-          t.log(langkah("5/5", "Memasang ca-certificates"));
-          final boolean ca = pasangCa(t);
+          diam(langkah("5/5", "Memasang ca-certificates"));
+          final boolean ca = new File(rfs, "etc/ssl/certs/ca-certificates.crt").exists() || pasangCa(t);
           h.post(() -> {
+            if (muter != null) muter.dismiss();
             t.linux = true;
             t.reset();
             t.cetak("\n\u001b[32mLinux siap.\u001b[0m Coba: apt update && apt install -y python3\n\n" + (ca ? "" : "ca-certificates belum terpasang. Jalankan: apt update && apt install -y ca-certificates\n\n"));
           });
         } catch (Exception e) {
-          t.log("\n\u001b[31mGagal:\u001b[0m " + e.getMessage() + "\n");
+          h.post(() -> { if (muter != null) muter.dismiss(); }); t.log("\n\u001b[31mGagal:\u001b[0m " + e.getMessage() + "\n");
           spin = false;
         }
       }).start();
@@ -2861,6 +3123,7 @@ public class Main extends Activity {
     Process pr;
     OutputStream os;
     boolean linux = lx.siap();
+    boolean debian;
     TextView kC, kA;
     final File szf;
     final Sess sess;
@@ -2877,6 +3140,7 @@ public class Main extends Activity {
       pr = sx.pr;
       os = sx.os;
       linux = sx.linux;
+      debian = sx.debian;
       panel = new LinearLayout(Main.this);
       panel.setOrientation(LinearLayout.VERTICAL);
       panel.setBackgroundColor(Emu.DBG);
@@ -3007,6 +3271,7 @@ public class Main extends Activity {
     void mulai() {
       try {
         sess.linux = linux;
+        sess.debian = debian;
         File px = new File(getApplicationInfo().nativeLibraryDir, "libptyexec.so");
         if (!px.exists()) {
           cetak("[libptyexec.so tidak ada di APK, pakai build.sh yang baru]\n");
@@ -3020,7 +3285,14 @@ public class Main extends Activity {
         cmd.add(String.valueOf(c));
         cmd.add(String.valueOf(r));
         ProcessBuilder pb;
-        if (linux && lx.siap()) {
+        if (debian && !linux && deb.siap()) {
+          try { lx.segarkan(); } catch (Exception ex2) { cetak("[proot gagal diperbarui: " + ex2.getMessage() + "]\n"); }
+          try { deb.hias(); } catch (IOException ex3) {}
+          cmd.addAll(deb.masuk());
+          pb = new ProcessBuilder(cmd);
+          lx.env(pb.environment());
+          pb.directory(lx.root);
+        } else if (linux && lx.siap()) {
           lx.hias();
           try { lx.segarkan(); } catch (Exception ex1) { cetak("[proot gagal diperbarui: " + ex1.getMessage() + "]\n"); }
           try { lx.konfig(); } catch (Exception ex0) {}

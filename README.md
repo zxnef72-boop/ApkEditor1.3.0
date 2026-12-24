@@ -15,8 +15,14 @@ Build APK, dan sistem plugin.
 
 1. Unduh editor.apk dari halaman Releases, lalu pasang manual.
 2. Buka aplikasi, izinkan akses penyimpanan.
-3. Menu tiga titik, pilih "Terminal Linux". Ubuntu 24.04 (arm64)
+3. Menu tiga titik, pilih "Ubuntu". Ubuntu 24.04 (arm64)
    diunduh dan dipasang otomatis. Butuh ruang kosong dan koneksi.
+
+## Debian
+
+Menu tiga titik, pilih "Debian". Debian 13 (arm64) diunduh sekitar 50 MB
+dan dipasang terpisah dari Ubuntu. Tanpa root, jadi tools yang butuh
+raw socket tidak berjalan.
 
 ## Pasang paket GUI dan plugin
 
@@ -42,20 +48,29 @@ Nama kelas utama harus sama dengan nama file dan file tidak boleh memakai
 baris package. Plugin "Demo Java Swing (VNC)" berisi contoh form siap pakai.
 Kompilasi dan jendela pertama bisa butuh beberapa detik di proot.
 
+## Struktur proyek
+
+    app/src/main/java/editor/app/   source Java
+    app/src/main/cpp/               ptyexec.c
+    app/src/main/res/               resource
+    app/src/main/assets/            aset, proot, template
+    app/src/test/java/editor/app/   tes
+    tools/                          alat bantu template dan ikon
+    build.sh                        build APK
+
 ## Build dari source
 
-Source ada di folder `app/`. Build dilakukan di Termux:
+Build dilakukan di Termux dari folder utama repo:
 
-    pkg install clang openjdk-17 aapt2 d8 apksigner zip
-    cd app
-    # taruh android.jar (platform 28 atau lebih baru) dan key.jks di folder ini
+    pkg install clang openjdk-17 aapt2 apksigner zip
+    export ANDROID_JAR=/path/android.jar
+    export KS=/path/key.jks
     export KS_PASS=password-keystore
     bash build.sh
 
-Hasilnya `editor.apk`, juga disalin ke `/sdcard/`. Buat kunci sendiri dengan
-`keytool -genkeypair -keystore key.jks -alias key -keyalg RSA -keysize 2048 -validity 10000`.
-Jangan pernah meng-commit `key.jks`. Biner proot dan libtalloc di
-`app/assets/pd` berasal dari proyek aslinya, lihat THIRD_PARTY.md.
+Hasilnya `build/editor.apk`. DEX dibuat oleh NefDex, bukan d8.
+Jangan pernah meng-commit keystore. Biner proot dan libtalloc di
+`app/src/main/assets/pd` berasal dari proyek aslinya, lihat THIRD_PARTY.md.
 
 ## Catatan
 

@@ -16,7 +16,9 @@ button.utama{background:#0a7;margin-top:20px}
 <label>Version code</label><input id="vc" type="number" value="1">
 <label id="il">Ikon: bawaan</label>
 <button onclick="App.ikon()">Pilih ikon dari galeri</button>
+<button onclick="App.hapusIkon();el('il').textContent='Ikon: bawaan'">Pakai ikon bawaan</button>
 <div id="dg" style="display:none"><label>Folder game (isi Main.java)</label><input id="g" value="/sdcard/GameKu" autocapitalize="off"></div>
+<div id="dh"><label>Folder HTML (isi index.html, kosong = contoh)</label><input id="h" value="" placeholder="/sdcard/WebKu" autocapitalize="off"></div>
 <div id="du" style="display:none"><label id="lu">Link website</label><input id="u" type="url" placeholder="https://contoh.com" autocapitalize="off"></div>
 <div id="dw"><label><input id="f" type="checkbox" checked style="width:auto"> Full layar</label>
 <label><input id="b" type="checkbox" checked style="width:auto"> Blokir iklan judol</label></div>
@@ -26,12 +28,25 @@ function v(i){return document.getElementById(i).value}
 function ikonOk(){document.getElementById('il').textContent='Ikon: dari galeri'}
 function c(i){return document.getElementById(i).checked}
 function atur(){var t=v('t');
+document.getElementById('dh').style.display=t=='html'?'block':'none';
 document.getElementById('du').style.display=t=='link'?'block':'none';
 document.getElementById('dw').style.display=t=='blank'||t=='game'?'none':'block';
 document.getElementById('dg').style.display=t=='game'?'block':'none'}
-function bangun(){var t=v('t'),u=t=='link'?v('u').trim():'';
+function bangun(){simpan();var t=v('t'),u=t=='link'?v('u').trim():'';
 if(t=='link'&&!u){document.getElementById('lu').textContent='Link website (wajib diisi)';return}
-App.folder(v('g').trim());App.opsi(u,c('f'),c('b'));App.build(t,v('n'),v('p'),v('vn'),v('vc'))}
+App.folder(t=='game'?v('g').trim():t=='html'?v('h').trim():'');App.opsi(u,c('f'),c('b'));App.build(t,v('n'),v('p'),v('vn'),v('vc'))}
+function el(i){return document.getElementById(i)}
+var P=App.proyek(),K='build:'+P,IDS=['t','n','p','vn','vc','u','g','h'],CEK=['f','b'];
+function simpan(){var o={};IDS.forEach(function(i){o[i]=v(i)});CEK.forEach(function(i){o[i]=c(i)});localStorage.setItem(K,JSON.stringify(o))}
+function muat(){var s=null;try{s=JSON.parse(localStorage.getItem(K))}catch(e){}
+if(s){IDS.forEach(function(i){if(i in s)el(i).value=s[i]});CEK.forEach(function(i){if(i in s)el(i).checked=s[i]})}
+var g=App.ada('Main.java'),w=App.ada('index.html');
+if(g)el('g').value=P;
+if(w)el('h').value=P;
+if(!s){if(g)el('t').value='game';else if(w)el('t').value='html'}
+if(App.adaIkon())ikonOk()}
+document.addEventListener('change',simpan);
+muat();
 atur()
 </script>
 </body></html>

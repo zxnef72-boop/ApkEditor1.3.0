@@ -1,0 +1,84 @@
+package editor.app;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+final class Debian {
+  static final String URL_ROOTFS = "https://raw.githubusercontent.com/debuerreotype/docker-debian-artifacts/dist-arm64v8/trixie/oci/blobs/rootfs.tar.gz";
+
+  final File bin, rfs, arsip, tanda;
+
+  Debian(File pd) {
+    bin = new File(pd, "bin");
+    rfs = new File(pd, "rootfs-debian");
+    arsip = new File(pd, "debian.tar.gz");
+    tanda = new File(rfs, ".siap");
+  }
+
+  boolean siap() {
+    return tanda.exists() && new File(bin, "proot").exists();
+  }
+
+  List<String> ekstrak() {
+    return new ArrayList<String>(Arrays.asList(new File(bin, "proot").getAbsolutePath(), "--link2symlink", "-0",
+        "/system/bin/tar", "-xzf", arsip.getAbsolutePath(), "-C", rfs.getAbsolutePath()));
+  }
+
+  List<String> masuk() {
+    return new ArrayList<String>(Arrays.asList(new File(bin, "proot").getAbsolutePath(), "--link2symlink", "-0",
+        "--kill-on-exit", "-r", rfs.getAbsolutePath(), "-b", "/dev", "-b", "/proc", "-b", "/sys", "-b", "/sdcard",
+        "-w", "/root", "/usr/bin/env", "-i", "HOME=/root", "USER=root", "LANG=C.UTF-8", "TERM=xterm-256color",
+        "COLORTERM=truecolor", "NMAP_UNPRIVILEGED=1", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "/bin/bash"));
+  }
+
+  void hias() throws IOException {
+    File rc = new File(rfs, "root/.bashrc");
+    rc.getParentFile().mkdirs();
+    banner(rc);
+    if (rc.exists() && new String(java.nio.file.Files.readAllBytes(rc.toPath()), "UTF-8").contains("# prompt-spasi")) return;
+    FileOutputStream o = new FileOutputStream(rc, true);
+    try {
+      o.write(("\n# prompt-spasi\n"
+          + "PS1='\\[\\e[1;34m\\]\\w\\[\\e[0m\\] $ '\n"
+          + "alias ls='ls --color=auto'\n"
+          + "alias grep='grep --color=auto'\n").getBytes("UTF-8"));
+    } finally {
+      o.close();
+    }
+  }
+
+  private void banner(File rc) throws IOException {
+    if (rc.exists() && new String(java.nio.file.Files.readAllBytes(rc.toPath()), "UTF-8").contains("# banner-nef")) return;
+    FileOutputStream o = new FileOutputStream(rc, true);
+    try {
+      o.write("\n# banner-nef\nnef_banner() {\n  local os ram k i\n  os=$(. /etc/os-release 2>/dev/null; echo \"$PRETTY_NAME\")\n  k=$(uname -r)\n  ram=$(awk '/^MemTotal/{t=$2}/^MemAvailable/{a=$2}END{printf \"%d/%d MB\",(t-a)/1024,t/1024}' /proc/meminfo 2>/dev/null)\n  echo\n  printf '\\033[1;31m%s\\033[0m %s\\n' '    ##       ## ##   ' \"nef@editor\"\n  printf '\\033[1;31m%s\\033[0m %s\\n' '   ##       ##   ##  ' \"----------\"\n  printf '\\033[1;31m%s\\033[0m %s\\n' '  ##       ##     ## ' \"OS   ${os:0:30}\"\n  printf '\\033[1;31m%s\\033[0m %s\\n' ' ##       ##       ##' \"Kern ${k:0:30}\"\n  printf '\\033[1;31m%s\\033[0m %s\\n' '  ##     ##       ## ' \"CPU  $(uname -m)\"\n  printf '\\033[1;31m%s\\033[0m %s\\n' '   ##   ##       ##  ' \"RAM  $ram\"\n  printf '\\033[1;31m%s\\033[0m %s\\n' '    ## ##       ##   ' \"Sh   bash ${BASH_VERSION%%(*}\"\n  printf '%22s' ''\n  for i in 1 2 3 4 5 6 7; do printf '\\033[4%sm   ' $i; done\n  printf '\\033[0m\\n\\n'\n}\nnef_banner\n".getBytes("UTF-8"));
+    } finally {
+      o.close();
+    }
+  }
+
+  void konfig() throws IOException {
+    tulis("etc/resolv.conf", "nameserver 8.8.8.8\nnameserver 1.1.1.1\n");
+    tulis("etc/hosts", "127.0.0.1 localhost\n::1 localhost\n");
+    tulis("etc/apt/apt.conf.d/99proot", "APT::Sandbox::User \"root\";\nAcquire::ForceIPv4 \"true\";\n");
+    new File(rfs, "sdcard").mkdirs();
+    new File(rfs, "root").mkdirs();
+    tanda.createNewFile();
+  }
+
+  private void tulis(String nama, String isi) throws IOException {
+    File f = new File(rfs, nama);
+    f.getParentFile().mkdirs();
+    f.delete();
+    FileOutputStream o = new FileOutputStream(f);
+    try {
+      o.write(isi.getBytes("UTF-8"));
+    } finally {
+      o.close();
+    }
+  }
+}

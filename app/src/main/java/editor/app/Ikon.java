@@ -13,6 +13,7 @@ public class Ikon extends Drawable {
   public static final int FOLDER = 0, BUKA = 1, FILE = 2, BARU = 3, SIMPAN = 4, TERM = 5,
       FONT_PLUS = 6, FONT_MIN = 7, LINUX = 8, ANDROID = 9, APK = 10, PENSIL = 11, MUAT = 12, URUNG = 13, ULANG = 14;
   public static final int NAIK = 15, FILE_BARU = 16, FOLDER_BARU = 17, PILIH = 18, TUTUP = 19;
+  public static final int SALIN = 20, POTONG = 21, TEMPEL = 22, HAPUS = 23, DUPLIKAT = 24, JALUR = 25;
   final int tipe, ukuran;
   final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -85,14 +86,14 @@ public class Ikon extends Drawable {
         garis(g, 16, 10, 22, 10);
         break;
       case LINUX:
-        c.drawOval(new RectF(7, 3, 17, 20), p);
-        garis(g, 8, 21, 11, 21);
-        garis(g, 13, 21, 16, 21);
-        garis(g, 11, 11.5f, 12, 12.5f, 13, 11.5f);
-        p.setStyle(Paint.Style.FILL);
-        c.drawCircle(10.5f, 8.5f, 0.8f, p);
-        c.drawCircle(13.5f, 8.5f, 0.8f, p);
-        p.setStyle(Paint.Style.STROKE);
+        garis(g, 6, 6, 18, 6, 18, 18, 6, 18, 6, 6);
+        garis(g, 10, 10, 14, 10, 14, 14, 10, 14, 10, 10);
+        for (int i = 9; i <= 15; i += 6) {
+          garis(g, i, 3, i, 6);
+          garis(g, i, 18, i, 21);
+          garis(g, 3, i, 6, i);
+          garis(g, 18, i, 21, i);
+        }
         break;
       case ANDROID:
         c.drawArc(new RectF(5, 5, 19, 19), 180, 180, false, p);
@@ -156,6 +157,37 @@ public class Ikon extends Drawable {
       case PENSIL:
         garis(g, 4, 20, 5.5f, 14.5f, 16, 4, 20, 8, 9.5f, 18.5f, 4, 20);
         garis(g, 13.5f, 6.5f, 17.5f, 10.5f);
+        break;
+      case SALIN:
+        garis(g, 9, 9, 20, 9, 20, 21, 9, 21, 9, 9);
+        garis(g, 5, 15, 4, 15, 4, 3, 15, 3, 15, 5);
+        break;
+      case POTONG:
+        g.addCircle(6, 18, 3, Path.Direction.CW);
+        g.addCircle(18, 18, 3, Path.Direction.CW);
+        garis(g, 8, 16, 18, 3);
+        garis(g, 16, 16, 6, 3);
+        break;
+      case TEMPEL:
+        garis(g, 8, 5, 5, 5, 5, 21, 19, 21, 19, 5, 16, 5);
+        garis(g, 8, 3, 16, 3, 16, 7, 8, 7, 8, 3);
+        break;
+      case HAPUS:
+        garis(g, 4, 6, 20, 6);
+        garis(g, 9, 6, 9, 3, 15, 3, 15, 6);
+        garis(g, 6, 6, 7, 21, 17, 21, 18, 6);
+        garis(g, 10, 10, 10, 17);
+        garis(g, 14, 10, 14, 17);
+        break;
+      case DUPLIKAT:
+        garis(g, 8, 8, 21, 8, 21, 21, 8, 21, 8, 8);
+        garis(g, 4, 16, 3, 16, 3, 3, 16, 3, 16, 4);
+        garis(g, 14.5f, 11, 14.5f, 18);
+        garis(g, 11, 14.5f, 18, 14.5f);
+        break;
+      case JALUR:
+        garis(g, 9, 7, 4, 12, 9, 17);
+        garis(g, 15, 7, 20, 12, 15, 17);
         break;
       default:
         break;

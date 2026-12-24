@@ -55,6 +55,9 @@ class TermView extends View {
     lh = (float) Math.ceil(fm.descent - fm.ascent + fm.leading);
     cw = p.measureText("M");
     emu.out = s -> { if (host != null) host.send(s.getBytes(StandardCharsets.UTF_8)); };
+    sg = new android.view.ScaleGestureDetector(c, new android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+      @Override public boolean onScale(android.view.ScaleGestureDetector d) { ukur(sp * d.getScaleFactor()); return true; }
+    });
     gd = new GestureDetector(c, new GestureDetector.SimpleOnGestureListener() {
       @Override public boolean onDown(MotionEvent e) { removeCallbacks(lempar); return true; }
       @Override public boolean onFling(MotionEvent a, MotionEvent b, float vx, float vy) { laju = -vy; postOnAnimation(lempar); return true; }
@@ -62,6 +65,20 @@ class TermView extends View {
       @Override public void onLongPress(MotionEvent e) { mulaiPilih(e.getX(), e.getY()); }
       @Override public boolean onScroll(MotionEvent a, MotionEvent b, float dx, float dy) { gulir(dy); return true; }
     });
+  }
+
+  float sp = 12;
+  boolean cubit;
+  android.view.ScaleGestureDetector sg;
+  void ukur(float baru) {
+    sp = Math.max(8, Math.min(28, baru));
+    p.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, getResources().getDisplayMetrics()));
+    Paint.FontMetrics fm = p.getFontMetrics();
+    asc = -fm.ascent;
+    lh = (float) Math.ceil(fm.descent - fm.ascent + fm.leading);
+    cw = p.measureText("M");
+    onSizeChanged(getWidth(), getHeight(), getWidth(), getHeight());
+    invalidate();
   }
 
   boolean sel;
@@ -287,6 +304,17 @@ class TermView extends View {
   }
 
   @Override public boolean onTouchEvent(MotionEvent e) {
+    if (e.getActionMasked() == MotionEvent.ACTION_DOWN) cubit = false;
+    sg.onTouchEvent(e);
+    if (e.getPointerCount() > 1 && !cubit) {
+      cubit = true;
+      removeCallbacks(lempar);
+      MotionEvent batal = MotionEvent.obtain(e);
+      batal.setAction(MotionEvent.ACTION_CANCEL);
+      gd.onTouchEvent(batal);
+      batal.recycle();
+    }
+    if (cubit) return true;
     if (pilihSentuh(e)) return true;
     return gd.onTouchEvent(e) || super.onTouchEvent(e);
   }

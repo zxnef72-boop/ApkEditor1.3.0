@@ -15,3 +15,5 @@ fix_*.py
 patch_*.py
 pd_lama/
 __pycache__/
+build/
+rootfs.bin

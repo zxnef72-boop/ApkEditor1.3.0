@@ -20,6 +20,7 @@ class Emu {
 
   static class Line {
     int[] c, f, b, a;
+    boolean sambung;
     Line(int n, int bg) {
       c = new int[n];
       f = new int[n];
@@ -29,6 +30,7 @@ class Emu {
     }
     void clr(int from, int to, int bg) {
       if (to > c.length) to = c.length;
+      if (to >= c.length) sambung = false;
       for (int i = Math.max(from, 0); i < to; i++) { c[i] = 32; f[i] = DFG; b[i] = bg; a[i] = 0; }
     }
   }
@@ -121,8 +123,72 @@ class Emu {
     return n;
   }
 
+  int panjang(Line l) {
+    int n = l.c.length;
+    while (n > 0 && l.c[n - 1] == 32 && l.b[n - 1] == DBG && l.a[n - 1] == 0) n--;
+    return n;
+  }
+
+  void susun(int nc, int nr) {
+    java.util.ArrayList<Line> semua = new java.util.ArrayList<Line>();
+    java.util.ArrayList<Line> hasil = new java.util.ArrayList<Line>();
+    for (int i = 0; i < sb.size(); i++) semua.add(sb.get(i));
+    int kursor = sb.size() + cy, akhir = cy;
+    for (int i = rows - 1; i > cy; i--) if (panjang(scr[i]) > 0) { akhir = i; break; }
+    for (int i = 0; i <= akhir; i++) semua.add(scr[i]);
+    int barisK = 0, kolK = 0;
+    for (int i = 0, j; i < semua.size(); i = j + 1) {
+      j = i;
+      while (j < semua.size() - 1 && semua.get(j).sambung) j++;
+      int total = 0, pos = -1;
+      for (int k = i; k <= j; k++) {
+        if (k == kursor) pos = total + cx + (pend ? 1 : 0);
+        total += k < j ? semua.get(k).c.length : panjang(semua.get(k));
+      }
+      int n = Math.max(1, (Math.max(total, pos + 1) + nc - 1) / nc);
+      int mulai = hasil.size();
+      for (int r = 0; r < n; r++) {
+        Line x = new Line(nc, DBG);
+        x.sambung = r < n - 1;
+        hasil.add(x);
+      }
+      int at = 0;
+      for (int k = i; k <= j; k++) {
+        Line l = semua.get(k);
+        int m = k < j ? l.c.length : panjang(l);
+        for (int q = 0; q < m; q++, at++) {
+          Line x = hasil.get(mulai + at / nc);
+          int t = at % nc;
+          x.c[t] = l.c[q]; x.f[t] = l.f[q]; x.b[t] = l.b[q]; x.a[t] = l.a[q];
+        }
+      }
+      if (pos >= 0) { barisK = mulai + pos / nc; kolK = pos % nc; }
+    }
+    int awal = Math.max(0, hasil.size() - nr);
+    sb.clear();
+    for (int i = 0; i < awal; i++) sb.add(hasil.get(i));
+    Line[] baru = new Line[nr];
+    for (int i = 0; i < nr; i++) baru[i] = awal + i < hasil.size() ? hasil.get(awal + i) : new Line(nc, DBG);
+    while (sb.size() > MAXSB) { sb.remove(0); dropped++; }
+    scr = baru;
+    mainScr = baru;
+    cols = nc;
+    rows = nr;
+    cx = kolK;
+    cy = Math.max(0, Math.min(nr - 1, barisK - awal));
+    scx = Math.min(scx, nc - 1);
+    scy = Math.min(scy, nr - 1);
+    top = 0;
+    bot = nr - 1;
+    pend = false;
+    off = 0;
+    tabs = new boolean[nc];
+    for (int i = 8; i < nc; i += 8) tabs[i] = true;
+  }
+
   void resize(int nc, int nr) {
     if (nc == cols && nr == rows) return;
+    if (!alt) { susun(nc, nr); return; }
     int lama = rows;
     int shift = nr < rows ? Math.max(0, cy - (nr - 1)) : 0;
     if (alt) {
@@ -470,7 +536,7 @@ class Emu {
     int t = Character.getType(cp);
     if (t == Character.NON_SPACING_MARK || t == Character.ENCLOSING_MARK || t == Character.FORMAT) return;
     if (pend) {
-      if (wrap) { cx = 0; lineFeed(); }
+      if (wrap) { scr[cy].sambung = true; cx = 0; lineFeed(); }
       pend = false;
     }
     if (insert) insChars(1);
