@@ -37,9 +37,16 @@ final class Debian {
     return tanda.exists() && new File(bin, "proot").exists();
   }
 
-  List<String> ekstrak() {
-    return new ArrayList<String>(Arrays.asList(new File(bin, "proot").getAbsolutePath(), "--link2symlink", "-0",
-        "/system/bin/tar", "-xzf", arsip.getAbsolutePath(), "-C", rfs.getAbsolutePath()));
+  List<String> ekstrak(String libDir) {
+    List<String> tar = Arrays.asList("/system/bin/tar", "-xzf", arsip.getAbsolutePath(), "-C", rfs.getAbsolutePath());
+    File nef = new File(libDir, "libnefroot.so");
+    List<String> cmd = new ArrayList<String>();
+    if (!nef.exists() || new File("/sdcard/pakai_proot").exists())
+      cmd.addAll(Arrays.asList(new File(bin, "proot").getAbsolutePath(), "--link2symlink", "-0"));
+    else
+      cmd.addAll(Arrays.asList("/system/bin/sh", "-c", "exec \"$0\" \"$@\"", nef.getAbsolutePath()));
+    cmd.addAll(tar);
+    return cmd;
   }
 
   List<String> masuk() {

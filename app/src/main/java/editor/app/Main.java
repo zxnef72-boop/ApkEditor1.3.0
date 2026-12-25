@@ -2671,7 +2671,7 @@ public class Main extends Activity {
         try {
         lx.hapusRek(deb.rfs);
         deb.rfs.mkdirs();
-        ProcessBuilder pb = new ProcessBuilder(deb.ekstrak());
+        ProcessBuilder pb = new ProcessBuilder(deb.ekstrak(getApplicationInfo().nativeLibraryDir));
         lx.env(pb.environment());
         pb.redirectErrorStream(true);
         Process proses = pb.start();
