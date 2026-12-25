@@ -2541,6 +2541,62 @@ public class Main extends Activity {
     term.kirim("bash /root/apkbuild/build.sh");
   }
 
+  void modeAdb() {
+    modeLinux(false);
+    final Term t = term;
+    android.widget.LinearLayout k = new android.widget.LinearLayout(this);
+    k.setOrientation(android.widget.LinearLayout.VERTICAL);
+    final android.widget.EditText[] e = new android.widget.EditText[3];
+    String[] label = {"Port pairing (kosongkan jika sudah pernah)", "Kode pairing", "Port koneksi"};
+    for (int i = 0; i < 3; i++) {
+      e[i] = new android.widget.EditText(this);
+      e[i].setHint(label[i]);
+      e[i].setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+      k.addView(e[i]);
+    }
+    new android.app.AlertDialog.Builder(this).setTitle("Wireless debugging").setView(k)
+      .setNegativeButton("Lewati", null)
+      .setPositiveButton("Sambung", (d, w) -> {
+        final String pp = e[0].getText().toString().trim();
+        final String kode = e[1].getText().toString().trim();
+        final String port = e[2].getText().toString().trim();
+        new Thread(() -> {
+          try {
+            File dasar = getFilesDir(), dir = new File(dasar, "adb");
+            dir.mkdirs();
+            for (String n : getAssets().list("pd/adb"))
+              lx.salinAset("pd/adb/" + n, new File(dir, n), true);
+            String s = "export HOME=" + dasar + " TMPDIR=" + dir + " LD_LIBRARY_PATH=" + dir
+              + " ANDROID_ADB_SERVER_PORT=5038\nexec " + dir + "/adb \"$@\"\n";
+            java.io.FileOutputStream o = new java.io.FileOutputStream(new File(dasar, "adb.sh"));
+            o.write(s.getBytes("UTF-8"));
+            o.close();
+            if (pp.length() > 0) t.log(adb("pair", "localhost:" + pp, kode));
+            t.log(adb("connect", "localhost:" + port));
+            t.log("\nKetik: sh ~/adb.sh shell\n");
+          } catch (Exception ex) {
+            t.log("\nGagal: " + ex.getMessage() + "\n");
+          }
+        }).start();
+      }).show();
+  }
+
+  String adb(String... arg) throws Exception {
+    List<String> c = new ArrayList<>();
+    c.add("/system/bin/sh");
+    c.add(new File(getFilesDir(), "adb.sh").getAbsolutePath());
+    c.addAll(Arrays.asList(arg));
+    Process p = new ProcessBuilder(c).redirectErrorStream(true).start();
+    BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream(), "UTF-8"));
+    StringBuilder b = new StringBuilder();
+    String ln;
+    while ((ln = br.readLine()) != null) {
+      b.append(ln).append('\n');
+      if (ln.startsWith("connected") || ln.startsWith("already") || ln.startsWith("failed") || ln.startsWith("Successfully")) break;
+    }
+    return b.toString();
+  }
+
   void modeLinux(boolean on) {
     if (on && termOpen && lx.siap()) { termBaru(); return; }
     bukaTerm();
@@ -2601,14 +2657,14 @@ public class Main extends Activity {
     memasangDebian = true;
     t.destroy();
     t.clear();
-    t.cetak("Memasang Debian 13, unduhan sekitar 50 MB\n\n");
+    t.cetak("Memasang Debian 13, dari dalam APK\n\n");
     new Thread(() -> {
       try {
         lx.bin.mkdirs();
         lx.lib.mkdirs();
         lx.tmp.mkdirs();
         lx.segarkan();
-        lx.unduh(Debian.URL_ROOTFS, deb.arsip, t);
+        { deb.arsip.getParentFile().mkdirs(); if (Arrays.asList(getAssets().list("")).contains("debian.bin")) lx.salinAset("debian.bin", deb.arsip, true); else lx.unduh(Debian.URL_ROOTFS, deb.arsip, t); }
         t.log("Mengekstrak...\n");
         lx.hapusRek(deb.rfs);
         deb.rfs.mkdirs();
@@ -2646,7 +2702,7 @@ public class Main extends Activity {
       case 5: ukuran(fs + 1); break;
       case 6: ukuran(fs - 1); break;
       case 7: modeLinux(true); break;
-      case 8: modeLinux(false); break;
+      case 8: modeAdb(); break;
       case 9: formBuild(); break;
       default: break;
     }
@@ -2829,7 +2885,7 @@ public class Main extends Activity {
         case 5: ukuran(fs + 1); break;
         case 6: ukuran(fs - 1); break;
         case 7: modeLinux(true); break;
-        case 8: modeLinux(false); break;
+        case 8: modeAdb(); break;
         case 9: formBuild(); break;
         default: break;
       }

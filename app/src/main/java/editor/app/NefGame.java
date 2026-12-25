@@ -15,14 +15,28 @@ public final class NefGame {
 
     List<String> javac = new ArrayList<>(Arrays.asList("-proc:none", "-source", "1.8", "-target", "1.8", "-nowarn",
         "-encoding", "UTF-8", "-bootclasspath", android.getPath(), "-d", cls.getPath()));
+    List<String> jars = new ArrayList<>();
+    cari(new File(proj, "libs"), ".jar", jars, false);
+    if (!jars.isEmpty()) {
+      StringBuilder cp = new StringBuilder();
+      for (String j : jars) {
+        if (cp.length() > 0) cp.append(':');
+        cp.append(j);
+      }
+      javac.add("-classpath");
+      javac.add(cp.toString());
+    }
     cari(proj, ".java", javac, false);
     jalan(work, ecj, "org.eclipse.jdt.internal.compiler.batch.Main", javac);
 
     List<String> arg = new ArrayList<>(Arrays.asList("--min-api", "24", "--lib", android.getPath(),
         "--output", dex.getPath()));
     cari(cls, ".class", arg, true);
-    if (new File(TOOLCHAIN, "pakai-nefdex").exists()) nefDex(cls, new File(dex, "classes.dex"));
-    else jalan(work, d8, "com.android.tools.r8.D8", arg);
+    arg.addAll(jars);
+    if (new File(TOOLCHAIN, "pakai-nefdex").exists()) {
+      for (String j : jars) bongkar(new File(j), cls);
+      nefDex(cls, new File(dex, "classes.dex"));
+    } else jalan(work, d8, "com.android.tools.r8.D8", arg);
 
     Map<String, byte[]> hasil = new LinkedHashMap<>();
     for (File f : isi(dex)) hasil.put(f.getName(), baca(f));
@@ -31,6 +45,21 @@ public final class NefGame {
     if (assets.isDirectory()) pohon(assets, "assets/", hasil);
     if (lib.isDirectory()) pohon(lib, "lib/", hasil);
     return hasil;
+  }
+
+  static void bongkar(File jar, File ke) throws IOException {
+    try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(jar)) {
+      for (java.util.zip.ZipEntry e : Collections.list(z.entries())) {
+        String n = e.getName();
+        if (!n.endsWith(".class") || n.startsWith("META-INF/") || n.endsWith("module-info.class")) continue;
+        File f = new File(ke, n);
+        if (!f.getCanonicalPath().startsWith(ke.getCanonicalPath() + "/")) throw new IOException("nama jar aneh: " + n);
+        f.getParentFile().mkdirs();
+        try (InputStream in = z.getInputStream(e); OutputStream o = new FileOutputStream(f)) {
+          o.write(NefApk.bytes(in));
+        }
+      }
+    }
   }
 
   static void nefDex(File cls, File out) throws IOException {
