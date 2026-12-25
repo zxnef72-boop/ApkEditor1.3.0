@@ -12,11 +12,25 @@ final class Debian {
 
   final File bin, rfs, arsip, tanda;
 
+  final String nama;
+
   Debian(File pd) {
+    this(pd, "debian", URL_ROOTFS);
+  }
+
+  final String url;
+
+  Debian(File pd, String nama, String url) {
+    this.nama = nama;
+    this.url = url;
     bin = new File(pd, "bin");
-    rfs = new File(pd, "rootfs-debian");
-    arsip = new File(pd, "debian.tar.gz");
+    rfs = new File(pd, "rootfs-" + nama);
+    arsip = new File(pd, nama + ".tar.gz");
     tanda = new File(rfs, ".siap");
+  }
+
+  private String shell() {
+    return new File(rfs, "usr/bin/bash").exists() || new File(rfs, "bin/bash").exists() ? "/bin/bash" : "/bin/sh";
   }
 
   boolean siap() {
@@ -32,7 +46,17 @@ final class Debian {
     return new ArrayList<String>(Arrays.asList(new File(bin, "proot").getAbsolutePath(), "--link2symlink", "-0",
         "--kill-on-exit", "-r", rfs.getAbsolutePath(), "-b", "/dev", "-b", "/proc", "-b", "/sys", "-b", "/sdcard",
         "-w", "/root", "/usr/bin/env", "-i", "HOME=/root", "USER=root", "LANG=C.UTF-8", "TERM=xterm-256color",
-        "COLORTERM=truecolor", "NMAP_UNPRIVILEGED=1", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "/bin/bash"));
+        "COLORTERM=truecolor", "NMAP_UNPRIVILEGED=1", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", shell()));
+  }
+
+  List<String> masuk(String libDir) {
+    File nef = new File(libDir, "libnefroot.so");
+    List<String> lama = masuk();
+    if (!nef.exists() || new File("/sdcard/pakai_proot").exists()) return lama;
+    List<String> baru = new ArrayList<String>(Arrays.asList("/system/bin/env",
+        "NEFROOT_ROOT=" + rfs.getAbsolutePath(), "HOME=/root", "/system/bin/sh", "-c", "exec \"$0\" \"$@\"", nef.getAbsolutePath()));
+    baru.addAll(lama.subList(lama.indexOf("/usr/bin/env"), lama.size()));
+    return baru;
   }
 
   void hias() throws IOException {

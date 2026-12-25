@@ -2666,6 +2666,9 @@ public class Main extends Activity {
         lx.segarkan();
         { deb.arsip.getParentFile().mkdirs(); if (Arrays.asList(getAssets().list("")).contains("debian.bin")) lx.salinAset("debian.bin", deb.arsip, true); else lx.unduh(Debian.URL_ROOTFS, deb.arsip, t); }
         t.log("Mengekstrak...\n");
+        final android.app.ProgressDialog[] putar = {null};
+        h.post(() -> putar[0] = layarTunggu("Mengekstrak Debian..."));
+        try {
         lx.hapusRek(deb.rfs);
         deb.rfs.mkdirs();
         ProcessBuilder pb = new ProcessBuilder(deb.ekstrak());
@@ -2682,6 +2685,9 @@ public class Main extends Activity {
         if (!new File(deb.rfs, "usr/bin/env").exists()) throw new IOException("ekstrak gagal\n" + sisa);
         deb.konfig();
         deb.arsip.delete();
+        } finally {
+          h.post(() -> { try { if (putar[0] != null) putar[0].dismiss(); } catch (Exception abaikan) {} });
+        }
         h.post(() -> {
           memasangDebian = false;
           t.reset();
@@ -2960,10 +2966,16 @@ public class Main extends Activity {
     }
 
     List<String> masuk() {
-      return Arrays.asList(new File(bin, "proot").getAbsolutePath(), "--link2symlink", "-0", "--kill-on-exit",
+      List<String> lama = Arrays.asList(new File(bin, "proot").getAbsolutePath(), "--link2symlink", "-0", "--kill-on-exit",
           "-r", rfs.getAbsolutePath(), "-b", "/dev", "-b", "/proc", "-b", "/sys", "-b", "/sdcard", "-w", "/root",
           "/usr/bin/env", "-i", "HOME=/root", "USER=root", "LANG=C.UTF-8", "TERM=xterm-256color", "COLORTERM=truecolor", "DEBIAN_FRONTEND=noninteractive",
           "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "/bin/bash");
+      File nef = new File(getApplicationInfo().nativeLibraryDir, "libnefroot.so");
+      if (!nef.exists() || new File("/sdcard/pakai_proot").exists()) return lama;
+      List<String> baru = new java.util.ArrayList<String>(Arrays.asList("/system/bin/env",
+          "NEFROOT_ROOT=" + rfs.getAbsolutePath(), "HOME=/root", "/system/bin/sh", "-c", "exec \"$0\" \"$@\"", nef.getAbsolutePath()));
+      baru.addAll(lama.subList(lama.indexOf("/usr/bin/env"), lama.size()));
+      return baru;
     }
 
     void segarkan() throws Exception {
@@ -3344,7 +3356,7 @@ public class Main extends Activity {
         if (debian && !linux && deb.siap()) {
           try { lx.segarkan(); } catch (Exception ex2) { cetak("[proot gagal diperbarui: " + ex2.getMessage() + "]\n"); }
           try { deb.hias(); } catch (IOException ex3) {}
-          cmd.addAll(deb.masuk());
+          cmd.addAll(deb.masuk(getApplicationInfo().nativeLibraryDir));
           pb = new ProcessBuilder(cmd);
           lx.env(pb.environment());
           pb.directory(lx.root);
