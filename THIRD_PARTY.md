@@ -6,6 +6,7 @@ bukan bagian dari komponen di bawah.
 | Komponen | Lisensi | Sumber |
 |----------|---------|--------|
 | proot | GPL-2.0-or-later | https://github.com/proot-me/proot |
+| Debian 13 (trixie) rootfs | Beragam per paket, lihat /usr/share/doc/*/copyright | https://github.com/debuerreotype/docker-debian-artifacts |
 | libtalloc | LGPL-3.0-or-later | https://talloc.samba.org |
 
 Teks lisensi lengkap:
