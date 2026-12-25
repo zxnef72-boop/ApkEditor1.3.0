@@ -1,7 +1,7 @@
 # Editor Kode Android
 
 Editor kode native Java untuk Android, tanpa library. Fitur: tab,
-highlighting, pohon file, terminal bawaan (Ubuntu via proot),
+highlighting, pohon file, terminal bawaan (Ubuntu via nefroot),
 Build APK, dan sistem plugin.
 
 ## Syarat
@@ -46,7 +46,7 @@ Menutup panel menghentikan server otomatis.
 Buka file .java, lalu jalankan plugin "Jalankan file ini (Java Swing VNC)".
 Nama kelas utama harus sama dengan nama file dan file tidak boleh memakai
 baris package. Plugin "Demo Java Swing (VNC)" berisi contoh form siap pakai.
-Kompilasi dan jendela pertama bisa butuh beberapa detik di proot.
+Kompilasi dan jendela pertama bisa butuh beberapa detik di nefroot.
 
 ## Struktur proyek
 
@@ -83,7 +83,7 @@ Jangan pernah meng-commit keystore. Biner proot dan libtalloc di
 ## Pasang plugin lewat apt
 
 1. Install APK editor dari halaman Releases.
-2. Buka terminal Ubuntu (proot) di editor, lalu pasang sertifikat CA
+2. Buka terminal Ubuntu (nefroot) di editor, lalu pasang sertifikat CA
    (wajib sebelum menambah repo HTTPS dari GitHub):
 
 ~~~bash
