@@ -18,3 +18,5 @@ Ubuntu, serta paket apt (python3, xvfb, x11vnc, novnc, websockify, openbox,
 JDK) tidak dibundel di APK atau repo ini. Semuanya diunduh pengguna dari
 repositori Ubuntu saat menjalankan Terminal Linux dan setup.sh, dan tunduk
 pada lisensinya masing-masing.
+
+Terminal Debian dan Ubuntu dijalankan dengan nefroot, buatan sendiri. proot masih disertakan untuk mengekstrak rootfs dan sebagai cadangan.
