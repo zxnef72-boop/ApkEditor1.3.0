@@ -9,13 +9,13 @@ Size: 2668
 SHA256: 85bdb262da90531cc87b2ede7f330dc9bee4cadc46ea44f9ee999efaca314cfe
 
 Package: nef-info
-Version: 1.0.0
+Version: 1.0.1
 Architecture: all
 Maintainer: NefZx <zxnef72-boop@users.noreply.github.com>
 Description: Info singkat sistem untuk terminal ApkEditor
-Filename: ./nef-info_1.0.0_all.deb
-Size: 1172
-SHA256: 7c4ee25d9174554c772b6a2389ffa997210c2f1272bdf4e8099147c238a46676
+Filename: ./nef-info_1.0.1_all.deb
+Size: 1272
+SHA256: 1160ee632ab5276962e90b695f02bf1d5a44f360f02dc2871c2aa0c74bc83533
 
 Package: nefzx
 Version: 1.1.2
@@ -24,5 +24,5 @@ Maintainer: zxnef72-boop <zxnef72-boop@users.noreply.github.com>
 Description: NefZx
 Filename: ./nefzx_1.1.2_all.deb
 Size: 744
-SHA256: b84c51d1674dae064435e07be283b27dd6f3847cbd27d2b307350f52418a4f3e
+SHA256: 3427e8a2ed8987845b71409466f87ad430a42a664f2b1b7a9421af5c7d4b52f4
 
