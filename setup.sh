@@ -10,11 +10,11 @@ pkill Xvfb; pkill x11vnc; pkill websockify; pkill openbox
 trap 'kill $(jobs -p) 2>/dev/null; pkill Xvfb; pkill x11vnc; pkill openbox' INT TERM EXIT
 Xvfb :1 -screen 0 540x640x24 >/dev/null 2>&1 &
 sleep 1
-x11vnc -display :1 -nopw -forever -shared -noshm -rfbport 5900 -quiet >/dev/null 2>&1 &
+x11vnc -display :1 -nopw -forever -shared -noshm -localhost -rfbport 5900 -quiet >/dev/null 2>&1 &
 DISPLAY=:1 openbox >/dev/null 2>&1 &
 sleep 1
 DISPLAY=:1 python3 "$1" &
-websockify --web /usr/share/novnc 6080 localhost:5900 2>/dev/null
+websockify --web /usr/share/novnc 127.0.0.1:6080 localhost:5900 2>/dev/null
 VNC
 cat > $P/gui-tk/demo.py << 'DEMO'
 import tkinter as tk
@@ -40,11 +40,11 @@ trap 'kill $(jobs -p) 2>/dev/null; pkill Xvfb; pkill x11vnc; pkill openbox' INT 
 rm -rf /tmp/jcls; mkdir -p /tmp/jcls
 Xvfb :1 -screen 0 540x640x24 >/dev/null 2>&1 &
 sleep 1
-x11vnc -display :1 -nopw -forever -shared -noshm -rfbport 5900 -quiet >/dev/null 2>&1 &
+x11vnc -display :1 -nopw -forever -shared -noshm -localhost -rfbport 5900 -quiet >/dev/null 2>&1 &
 export _JAVA_AWT_WM_NONREPARENTING=1
 DISPLAY=:1 openbox >/dev/null 2>&1 &
 ( javac -sourcepath "$(dirname "$1")" -d /tmp/jcls "$1" && DISPLAY=:1 java -cp /tmp/jcls "$(basename "$1" .java)" ) &
-websockify --web /usr/share/novnc 6080 localhost:5900 2>/dev/null
+websockify --web /usr/share/novnc 127.0.0.1:6080 localhost:5900 2>/dev/null
 JVNC
 cat > $P/gui-java/MainFrame.java << 'JMAIN'
 import javax.swing.*;

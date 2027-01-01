@@ -22,6 +22,9 @@ class Vnc extends View {
   private volatile Socket sock;
   private volatile OutputStream out;
   private ExecutorService tx;
+  private volatile boolean bisaUbah;
+  private volatile int layarId, layarFlag;
+  private final Runnable ubah = this::ubahUkuran;
 
   Vnc(Context c, int port) {
     super(c);
@@ -37,6 +40,7 @@ class Vnc extends View {
 
   @Override protected void onDetachedFromWindow() {
     jalan = false;
+    removeCallbacks(ubah);
     tutup();
     tx.shutdownNow();
     super.onDetachedFromWindow();
@@ -63,6 +67,7 @@ class Vnc extends View {
   }
 
   private void sesi(Socket s) throws IOException {
+    bisaUbah = false;
     DataInputStream in = new DataInputStream(new BufferedInputStream(s.getInputStream(), 65536));
     OutputStream o = s.getOutputStream();
     in.readFully(new byte[12]);
@@ -76,7 +81,8 @@ class Vnc extends View {
     in.readFully(new byte[16]);
     in.readFully(new byte[in.readInt()]);
     o.write(new byte[]{0, 0, 0, 0, 32, 24, 0, 1, 0, -1, 0, -1, 0, -1, 16, 8, 0, 0, 0, 0});
-    o.write(new byte[]{2, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 0});
+    // CopyRect, Raw, ExtendedDesktopSize (-308)
+    o.write(new byte[]{2, 0, 0, 3, 0, 0, 0, 1, 0, 0, 0, 0, -1, -1, -2, -52});
     Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
     bmp = b;
     out = o;
@@ -85,10 +91,16 @@ class Vnc extends View {
       int tipe = in.readUnsignedByte();
       if (tipe == 0) {
         in.readUnsignedByte();
-        for (int n = in.readUnsignedShort(); n > 0; n--) kotak(in, b);
+        boolean baru = false;
+        for (int n = in.readUnsignedShort(); n > 0; n--) {
+          Bitmap lama = b;
+          b = kotak(in, b);
+          if (b != lama) baru = true;
+        }
+        bmp = b;
         postInvalidate();
         try { Thread.sleep(30); } catch (InterruptedException e) { return; }
-        minta(true, w, h);
+        minta(!baru, b.getWidth(), b.getHeight());
       } else if (tipe == 1) {
         in.readFully(new byte[3]);
         in.readFully(new byte[in.readUnsignedShort() * 6]);
@@ -101,13 +113,31 @@ class Vnc extends View {
     }
   }
 
-  private void kotak(DataInputStream in, Bitmap b) throws IOException {
+  private Bitmap kotak(DataInputStream in, Bitmap b) throws IOException {
     int x = in.readUnsignedShort(), y = in.readUnsignedShort();
     int w = in.readUnsignedShort(), h = in.readUnsignedShort();
     int enc = in.readInt();
+    if (enc == -308) {
+      int jumlah = in.readUnsignedByte();
+      in.readFully(new byte[3]);
+      for (int i = 0; i < jumlah; i++) {
+        int id = in.readInt();
+        in.readFully(new byte[8]);
+        int flag = in.readInt();
+        if (i == 0) { layarId = id; layarFlag = flag; }
+      }
+      if (!bisaUbah) {
+        bisaUbah = true;
+        post(ubah);
+      }
+      // y = status, 0 berarti berhasil
+      if (y == 0 && w > 0 && h > 0 && (w != b.getWidth() || h != b.getHeight()))
+        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+      return b;
+    }
     if (enc == 1) {
       int sx = in.readUnsignedShort(), sy = in.readUnsignedShort();
-      if (w == 0 || h == 0) return;
+      if (w == 0 || h == 0) return b;
       int[] p = new int[w * h];
       b.getPixels(p, 0, w, sx, sy, w, h);
       b.setPixels(p, 0, w, x, y, w, h);
@@ -123,6 +153,27 @@ class Vnc extends View {
     } else {
       throw new IOException("encoding " + enc);
     }
+    return b;
+  }
+
+  @Override protected void onSizeChanged(int w, int h, int lw, int lh) {
+    super.onSizeChanged(w, h, lw, lh);
+    removeCallbacks(ubah);
+    postDelayed(ubah, 400);
+  }
+
+  private void ubahUkuran() {
+    Bitmap b = bmp;
+    if (!bisaUbah || b == null || getWidth() == 0 || getHeight() == 0) return;
+    int w = Math.max(320, Math.min(1920, getWidth())) & ~1;
+    int h = Math.max(320, Math.min(1920, getHeight())) & ~1;
+    if (w == b.getWidth() && h == b.getHeight()) return;
+    java.nio.ByteBuffer d = java.nio.ByteBuffer.allocate(24);
+    d.put((byte) 251).put((byte) 0).putShort((short) w).putShort((short) h);
+    d.put((byte) 1).put((byte) 0);
+    d.putInt(layarId).putShort((short) 0).putShort((short) 0);
+    d.putShort((short) w).putShort((short) h).putInt(layarFlag);
+    kirim(d.array());
   }
 
   private void minta(boolean inc, int w, int h) {
