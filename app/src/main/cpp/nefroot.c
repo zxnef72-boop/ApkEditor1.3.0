@@ -682,6 +682,27 @@ static int periksa_berkas(const char *hp, char *interp, size_t maks, char *arg, 
 #define MAKS_ARG 16384
 
 /* execve program dinamis di rootfs: jalankan loader rootfs dengan program sebagai argumen */
+/* kernel memberi nama proses (comm) dari nama berkas yang di-exec: jalankan loader
+   lewat symlink bernama programnya. Gagal apa pun: pakai loader langsung. */
+static const char *tautan_nama(const char *akar, const char *loader, const char *asal) {
+    static char taut[PATH_MAX];
+    char kini[PATH_MAX];
+    const char *nm = strrchr(asal, '/');
+    nm = nm ? nm + 1 : asal;
+    if (!*nm || !strcmp(nm, ".") || !strcmp(nm, "..")) return loader;
+    int n = snprintf(taut, sizeof taut, "%s.nama", akar);
+    if (n < 0 || (size_t) n >= sizeof taut) return loader;
+    if (mkdir(taut, 0700) < 0 && errno != EEXIST) return loader;
+    int m = snprintf(taut + n, sizeof taut - n, "/%s", nm);
+    if (m < 0 || (size_t) m >= sizeof taut - n) return loader;
+    if (symlink(loader, taut) == 0) return taut;
+    if (errno != EEXIST) return loader;
+    ssize_t k = readlink(taut, kini, sizeof kini - 1);
+    if (k < 0) return loader;
+    kini[k] = 0;
+    return strcmp(kini, loader) ? loader : taut;
+}
+
 static int lewat_loader(pid_t pid, struct proses *p, Regs *r, struct iovec *io, const char *asal) {
     const char *akar = getenv("NEFROOT_ROOT");
     if (!akar || !*akar || di_bawah(asal, "/proc") || di_bawah(asal, "/dev")) return 0;
@@ -720,7 +741,7 @@ static int lewat_loader(pid_t pid, struct proses *p, Regs *r, struct iovec *io, 
     /* susun argv baru: loader --argv0 nama program [opsi] [skrip] sisa argumen */
     const char *teks[6];
     int nt = 0;
-    teks[nt++] = loader;
+    teks[nt++] = tautan_nama(akar, loader, asal);
     teks[nt++] = "--argv0";
     int i_nama = nt;
     teks[nt++] = jenis == 2 ? nama_interp : NULL;
