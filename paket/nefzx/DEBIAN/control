@@ -1,5 +1,5 @@
-Package: salam-nef
-Version: 1.0
+Package: nefzx
+Version: 1.1.2
 Architecture: all
 Maintainer: zxnef72-boop <zxnef72-boop@users.noreply.github.com>
-Description: Paket salam
+Description: NefZx
