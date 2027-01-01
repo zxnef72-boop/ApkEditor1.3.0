@@ -29,21 +29,9 @@ set -e
 bash /usr/share/apkeditor/setup.sh
 POST
 chmod 755 "$T" "$T/DEBIAN" "$T/DEBIAN/postinst"
-rm -f apt/*.deb
+rm -f apt/apkeditor_*.deb
 F=apkeditor_${V}_all.deb
 dpkg-deb --root-owner-group -Zxz --build "$T" "apt/$F"
-cd apt
-{
-  dpkg-deb -f "$F"
-  echo "Filename: ./$F"
-  echo "Size: $(stat -c %s "$F")"
-  echo "SHA256: $(sha256sum "$F" | cut -d' ' -f1)"
-  echo
-} > Packages
-{
-  echo "Date: $(LC_ALL=C date -Ru)"
-  echo "SHA256:"
-  echo " $(sha256sum Packages | cut -d' ' -f1) $(stat -c %s Packages) Packages"
-} > Release
+bash mkrepo.sh
 rm -rf "$T"
 echo "SELESAI: apt/$F"

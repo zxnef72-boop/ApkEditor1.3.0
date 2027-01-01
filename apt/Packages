@@ -8,3 +8,12 @@ Filename: ./apkeditor_1.3.0_all.deb
 Size: 2668
 SHA256: 85bdb262da90531cc87b2ede7f330dc9bee4cadc46ea44f9ee999efaca314cfe
 
+Package: halo-nef
+Version: 1.0
+Architecture: all
+Maintainer: zxnef72-boop <zxnef72-boop@users.noreply.github.com>
+Description: Paket contoh dari repo ApkEditor
+Filename: ./halo-nef_1.0_all.deb
+Size: 784
+SHA256: 2bb663653860065b2e130e001469712ec103c3cf1e488f81d2fdc03330a727c0
+

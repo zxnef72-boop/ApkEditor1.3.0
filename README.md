@@ -86,15 +86,15 @@ Jangan pernah meng-commit keystore.
    (wajib sebelum menambah repo HTTPS dari GitHub):
 
 ~~~bash
-apt update && apt install -y ca-certificates
+apt update && apt install -y ca-certificates curl
 ~~~
 
 3. Tambahkan repo apt, lalu pasang paketnya:
 
 ~~~bash
-echo 'deb [trusted=yes] https://raw.githubusercontent.com/zxnef72-boop/ApkEditor1.3.0/main/apt ./' > /etc/apt/sources.list.d/apkeditor.list && apt update && apt install -y apkeditor
+mkdir -p /etc/apt/keyrings && curl -fsSL https://raw.githubusercontent.com/zxnef72-boop/ApkEditor1.3.0/main/apt/apkeditor.gpg -o /etc/apt/keyrings/apkeditor.gpg && echo 'deb [signed-by=/etc/apt/keyrings/apkeditor.gpg] https://raw.githubusercontent.com/zxnef72-boop/ApkEditor1.3.0/main/apt ./' > /etc/apt/sources.list.d/apkeditor.list && apt update && apt install -y apkeditor
 ~~~
 
 4. Di editor: menu > Muat ulang.
 
-Catatan: repo apt ini belum ditandatangani GPG, dan plugin bawaan dengan nama sama akan ditimpa.
+Catatan: plugin bawaan dengan nama sama akan ditimpa.
