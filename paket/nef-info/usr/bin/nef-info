@@ -1,0 +1,17 @@
+#!/bin/sh
+. /etc/os-release 2>/dev/null
+echo "Sistem   : ${PRETTY_NAME:-tidak diketahui}"
+echo "Arsitek  : $(uname -m)"
+echo "Kernel   : $(uname -r)"
+awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} END{if(t) printf "RAM      : %d MB kosong dari %d MB\n", a/1024, t/1024}' /proc/meminfo 2>/dev/null
+df -Pk / 2>/dev/null | awk 'NR==2{printf "Simpanan : %.1f GB kosong dari %.1f GB\n", $4/1048576, $2/1048576}'
+jalan=""
+for s in nginx sshd postgres node redis-server mariadbd; do
+    for f in /proc/[0-9]*/comm; do
+        if [ "$(cat "$f" 2>/dev/null)" = "$s" ]; then
+            jalan="$jalan $s"
+            break
+        fi
+    done
+done
+echo "Service  :${jalan:- tidak ada}"

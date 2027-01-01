@@ -1,0 +1,5 @@
+Package: nef-info
+Version: 1.0.0
+Architecture: all
+Maintainer: NefZx <zxnef72-boop@users.noreply.github.com>
+Description: Info singkat sistem untuk terminal ApkEditor
