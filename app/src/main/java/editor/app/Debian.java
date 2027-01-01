@@ -34,36 +34,23 @@ final class Debian {
   }
 
   boolean siap() {
-    return tanda.exists() && new File(bin, "proot").exists();
+    return tanda.exists();
   }
 
   List<String> ekstrak(String libDir) {
     List<String> tar = Arrays.asList("/system/bin/tar", "-xzf", arsip.getAbsolutePath(), "-C", rfs.getAbsolutePath());
-    File nef = new File(libDir, "libnefroot.so");
-    List<String> cmd = new ArrayList<String>();
-    if (!nef.exists() || new File("/sdcard/pakai_proot").exists())
-      cmd.addAll(Arrays.asList(new File(bin, "proot").getAbsolutePath(), "--link2symlink", "-0"));
-    else
-      cmd.addAll(Arrays.asList("/system/bin/sh", "-c", "exec \"$0\" \"$@\"", nef.getAbsolutePath()));
+    List<String> cmd = new ArrayList<String>(Arrays.asList("/system/bin/sh", "-c", "exec \"$0\" \"$@\"",
+        new File(libDir, "libnefroot.so").getAbsolutePath()));
     cmd.addAll(tar);
     return cmd;
   }
 
-  List<String> masuk() {
-    return new ArrayList<String>(Arrays.asList(new File(bin, "proot").getAbsolutePath(), "--link2symlink", "-0",
-        "--kill-on-exit", "-r", rfs.getAbsolutePath(), "-b", "/dev", "-b", "/proc", "-b", "/sys", "-b", "/sdcard",
-        "-w", "/root", "/usr/bin/env", "-i", "HOME=/root", "USER=root", "LANG=C.UTF-8", "TERM=xterm-256color",
-        "COLORTERM=truecolor", "NMAP_UNPRIVILEGED=1", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", shell()));
-  }
-
   List<String> masuk(String libDir) {
     File nef = new File(libDir, "libnefroot.so");
-    List<String> lama = masuk();
-    if (!nef.exists() || new File("/sdcard/pakai_proot").exists()) return lama;
-    List<String> baru = new ArrayList<String>(Arrays.asList("/system/bin/env",
-        "NEFROOT_ROOT=" + rfs.getAbsolutePath(), "HOME=/root", "/system/bin/sh", "-c", "exec \"$0\" \"$@\"", nef.getAbsolutePath()));
-    baru.addAll(lama.subList(lama.indexOf("/usr/bin/env"), lama.size()));
-    return baru;
+    return new ArrayList<String>(Arrays.asList("/system/bin/env",
+        "NEFROOT_ROOT=" + rfs.getAbsolutePath(), "HOME=/root", "/system/bin/sh", "-c", "exec \"$0\" \"$@\"", nef.getAbsolutePath(),
+        "/usr/bin/env", "-i", "HOME=/root", "USER=root", "LANG=C.UTF-8", "TERM=xterm-256color",
+        "COLORTERM=truecolor", "NMAP_UNPRIVILEGED=1", "DEBIAN_FRONTEND=readline", "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", shell()));
   }
 
   void hias() throws IOException {
@@ -86,7 +73,7 @@ final class Debian {
     if (rc.exists() && new String(java.nio.file.Files.readAllBytes(rc.toPath()), "UTF-8").contains("# banner-nef")) return;
     FileOutputStream o = new FileOutputStream(rc, true);
     try {
-      o.write("\n# banner-nef\nnef_banner() {\n  local os ram k i n logo info\n  os=$(. /etc/os-release 2>/dev/null; echo \"$PRETTY_NAME\")\n  k=$(uname -r)\n  ram=$(awk '/^MemTotal/{t=$2}/^MemAvailable/{a=$2}END{printf \"%d/%d MB\",(t-a)/1024,t/1024}' /proc/meminfo 2>/dev/null)\n  mapfile -t logo <<'LOGO'\n      oyddddddyo\n   oyddddddddddddyo\n oyddd   ddddd  dddyo\noydddd    dddd  ddddyo\noydddd  d  ddd  ddddyo\noydddd  dd  dd  ddddyo\noydddd  ddd  d  ddddyo\noydddd  dddd    ddddyo\n oyddd  ddddd   dddyo\n   oyddddddddddddyo\n      oyddddddyo\nLOGO\n  info=(\"\" \"nef@editor\" \"----------\" \"OS   ${os:0:30}\" \"Kern ${k:0:30}\" \"CPU  $(uname -m)\" \"RAM  $ram\" \"Sh   bash ${BASH_VERSION%%(*}\")\n  echo\n  for i in \"${!logo[@]}\"; do\n    printf '\\033[1;34m%-22s\\033[0m %s' \"${logo[i]}\" \"${info[i]}\"\n    if [ \"$i\" = 9 ]; then\n      for n in 1 2 3 4 5 6 7; do printf '\\033[4%sm   ' $n; done\n      printf '\\033[0m'\n    fi\n    echo\n  done\n  echo\n}\nnef_banner\n".getBytes("UTF-8"));
+      o.write("\n# banner-nef\nnef_banner() {\n  local os ram k i n logo info\n  os=$(. /etc/os-release 2>/dev/null; echo \"$PRETTY_NAME\")\n  k=$(uname -r)\n  ram=$(awk '/^MemTotal/{t=$2}/^MemAvailable/{a=$2}END{printf \"%d/%d MB\",(t-a)/1024,t/1024}' /proc/meminfo 2>/dev/null)\n  mapfile -t logo <<'LOGO'\n      oyddddddyo\n   oyddddddddddddyo\n oyddd   ddddd  dddyo\noydddd    dddd  ddddyo\noydddd  d  ddd  ddddyo\noydddd  dd  dd  ddddyo\noydddd  ddd  d  ddddyo\noydddd  dddd    ddddyo\n oyddd  ddddd   dddyo\n   oyddddddddddddyo\n      oyddddddyo\nLOGO\n  info=(\"\" \"nef@editor\" \"----------\" \"OS   ${os:0:30}\" \"Kern ${k:0:30}\" \"CPU  $(uname -m)\" \"RAM  $ram\" \"Sh   bash ${BASH_VERSION%%(*}\")\n  echo\n  for i in \"${!logo[@]}\"; do\n    l=${logo[i]}; d=${l%%[^ ]*}; t=${l#\"$d\"}; p=$'\\033[1;37mN\\033[1;34m'\n    printf '\\033[1;34m%s%s%*s\\033[0m %s' \"$d\" \"${t// /$p}\" $((22-${#l})) '' \"${info[i]}\"\n    if [ \"$i\" = 9 ]; then\n      for n in 1 2 3 4 5 6 7; do printf '\\033[4%sm   ' $n; done\n      printf '\\033[0m'\n    fi\n    echo\n  done\n  echo\n}\nnef_banner\n".getBytes("UTF-8"));
     } finally {
       o.close();
     }
@@ -95,7 +82,7 @@ final class Debian {
   void konfig() throws IOException {
     tulis("etc/resolv.conf", "nameserver 8.8.8.8\nnameserver 1.1.1.1\n");
     tulis("etc/hosts", "127.0.0.1 localhost\n::1 localhost\n");
-    tulis("etc/apt/apt.conf.d/99proot", "APT::Sandbox::User \"root\";\nAcquire::ForceIPv4 \"true\";\n");
+    tulis("etc/apt/apt.conf.d/99nefroot", "APT::Sandbox::User \"root\";\nAcquire::ForceIPv4 \"true\";\n");
     new File(rfs, "sdcard").mkdirs();
     new File(rfs, "root").mkdirs();
     tanda.createNewFile();

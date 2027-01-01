@@ -7,7 +7,7 @@ import java.security.MessageDigest;
 import java.util.*;
 import java.util.zip.Adler32;
 
-/** Encoder + writer DEX 035, satu class (tahap awal). */
+/** Encoder + writer DEX 037, satu class (tahap awal). */
 public final class NefDexWriter {
   private final ByteBuffer b =
       ByteBuffer.allocate(1 << 24).order(ByteOrder.LITTLE_ENDIAN);
@@ -87,9 +87,6 @@ public final class NefDexWriter {
             Arrays.asList(NefDexPool.type(c.name), m.name, m.descriptor));
         if ((m.accessFlags & 0x20) != 0)
           throw new IOException("synchronized belum didukung: " + c.name);
-        if ((c.accessFlags & 0x200) != 0 && m.code != null
-            && !m.name.equals("<clinit>"))
-          throw new IOException("Method default/static interface belum didukung");
         int off = 0;
         if (m.code != null) {
           align();
@@ -289,7 +286,7 @@ public final class NefDexWriter {
     }
 
     b.position(0);
-    b.put("dex\n035\0".getBytes("US-ASCII"));
+    b.put("dex\n037\0".getBytes("US-ASCII"));
     b.position(32);
     u4(size, 0x70, 0x12345678, 0, 0, map,
         strings.size(), stringIds, types.size(), typeIds,

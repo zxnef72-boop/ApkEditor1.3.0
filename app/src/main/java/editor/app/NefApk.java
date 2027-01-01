@@ -18,6 +18,12 @@ public final class NefApk {
   public static void build(InputStream base, Map<String, byte[]> files, String pkg, String label,
       String vname, int vcode, String activity, NefSign signer, File out)
       throws IOException, GeneralSecurityException {
+    build(base, files, new LinkedHashMap<String, File>(), pkg, label, vname, vcode, activity, signer, out);
+  }
+
+  public static void build(InputStream base, Map<String, byte[]> files, Map<String, File> disk,
+      String pkg, String label, String vname, int vcode, String activity, NefSign signer, File out)
+      throws IOException, GeneralSecurityException {
     Map<String, byte[]> all = new LinkedHashMap<>();
     try (ZipInputStream in = new ZipInputStream(base)) {
       for (ZipEntry e; (e = in.getNextEntry()) != null; ) all.put(e.getName(), bytes(in));
@@ -29,9 +35,10 @@ public final class NefApk {
     if (activity != null) names.put("tpl.blank.BlankMain", activity);
     all.put("AndroidManifest.xml", manifest(all.get("AndroidManifest.xml"), names, vcode));
     all.putAll(files);
+    all.keySet().removeAll(disk.keySet());
     File tmp = new File(out.getPath() + ".tmp");
     try {
-      zip(all, tmp);
+      zip(all, disk, tmp);
       signer.sign(tmp, out);
     } finally {
       tmp.delete();
@@ -96,7 +103,7 @@ public final class NefApk {
     }
   }
 
-  private static void zip(Map<String, byte[]> files, File out) throws IOException {
+  private static void zip(Map<String, byte[]> files, Map<String, File> disk, File out) throws IOException {
     try (Count c = new Count(new FileOutputStream(out)); ZipOutputStream z = new ZipOutputStream(c)) {
       for (Map.Entry<String, byte[]> f : files.entrySet()) {
         ZipEntry e = new ZipEntry(f.getKey());
@@ -118,6 +125,14 @@ public final class NefApk {
         }
         z.putNextEntry(e);
         z.write(data);
+        z.closeEntry();
+      }
+      byte[] buf = new byte[65536];
+      for (Map.Entry<String, File> f : disk.entrySet()) {
+        z.putNextEntry(new ZipEntry(f.getKey()));
+        try (InputStream in = new FileInputStream(f.getValue())) {
+          for (int n; (n = in.read(buf)) != -1; ) z.write(buf, 0, n);
+        }
         z.closeEntry();
       }
     }

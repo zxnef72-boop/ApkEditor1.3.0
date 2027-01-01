@@ -73,6 +73,7 @@ int main(int argc, char **argv) {
   if (pid < 0) { perror("fork"); return 1; }
   if (pid == 0) {
     close(m);
+    signal(SIGHUP, SIG_DFL);
     setsid();
     int s = open(slave, O_RDWR);
     if (s < 0) _exit(126);
@@ -117,6 +118,8 @@ int main(int argc, char **argv) {
       if (n <= 0) {
         if (n < 0 && errno == EINTR) continue;
         in_open = 0;
+        pid_t depan = tcgetpgrp(m);
+        if (depan > 0) kill(-depan, SIGHUP);
         kill(pid, SIGHUP);
       } else if (wr_all(m, buf, n) < 0) break;
     }

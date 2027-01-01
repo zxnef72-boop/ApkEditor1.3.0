@@ -55,6 +55,8 @@ public class WebMain extends Activity {
     w.setWebViewClient(new WebViewClient() {
       @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest q) {
         String sk = q.getUrl().getScheme();
+        String lokal = "file:///android_asset/";
+        if ("file".equals(sk)) return !url.startsWith(lokal) || !q.getUrl().toString().startsWith(lokal);
         if (!"http".equals(sk) && !"https".equals(sk)) return true;
         if (!blok) return false;
         String h = q.getUrl().getHost();
@@ -106,17 +108,64 @@ public class WebMain extends Activity {
     w.loadUrl(url);
   }
 
+  int atas = 0xFFFFFFFF, bawah = 0xFFFFFFFF;
+  final android.os.Handler jam = new android.os.Handler();
+  final Runnable cek = new Runnable() {
+    @Override public void run() {
+      w.evaluateJavascript("(function(){function c(y){var e=document.elementFromPoint(innerWidth/2,y);"
+          + "while(e){var m=getComputedStyle(e).backgroundColor.match(/[0-9.]+/g);"
+          + "if(m&&(m.length<4||+m[3]>0.9))return m.slice(0,3).join(',');e=e.parentElement}return '255,255,255'}"
+          + "return c(1)+';'+c(innerHeight-2)})()", r -> {
+        try {
+          String[] p = r.replace("\"", "").split(";");
+          int x = warna(p[0]), y = warna(p[1]);
+          if (x != atas || y != bawah) { atas = x; bawah = y; layar(full); }
+        } catch (Exception e) {}
+      });
+      jam.postDelayed(this, 700);
+    }
+  };
+
+  static int warna(String s) {
+    String[] p = s.split(",");
+    return 0xFF000000 | Integer.parseInt(p[0].trim()) << 16 | Integer.parseInt(p[1].trim()) << 8 | Integer.parseInt(p[2].trim());
+  }
+
+  static boolean terang(int c) {
+    return (299 * (c >> 16 & 255) + 587 * (c >> 8 & 255) + 114 * (c & 255)) / 1000 > 150;
+  }
+
   void layar(boolean penuh) {
+    boolean tonton = video != null;
     if (android.os.Build.VERSION.SDK_INT >= 28) {
       try {
         android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
-        lp.getClass().getField("layoutInDisplayCutoutMode").setInt(lp, penuh ? 1 : 0);
+        lp.getClass().getField("layoutInDisplayCutoutMode").setInt(lp, tonton ? 1 : 0);
         getWindow().setAttributes(lp);
       } catch (Exception e) {}
     }
-    getWindow().getDecorView().setSystemUiVisibility(penuh
-        ? View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-        : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+    int f = 0;
+    if (tonton) {
+      f = View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+    } else {
+      getWindow().addFlags(0x80000000);
+      getWindow().setStatusBarColor(atas);
+      if (terang(atas)) f |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+      boolean bisa = android.os.Build.VERSION.SDK_INT >= 26;
+      getWindow().setNavigationBarColor(bisa || !terang(bawah) ? bawah : 0xFF000000);
+      if (bisa && terang(bawah)) f |= 0x10;
+    }
+    getWindow().getDecorView().setSystemUiVisibility(f);
+  }
+
+  @Override protected void onResume() {
+    super.onResume();
+    jam.post(cek);
+  }
+
+  @Override protected void onPause() {
+    jam.removeCallbacks(cek);
+    super.onPause();
   }
 
   @Override public void onWindowFocusChanged(boolean f) {

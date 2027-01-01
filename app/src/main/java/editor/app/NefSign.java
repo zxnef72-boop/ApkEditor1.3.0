@@ -47,47 +47,67 @@ public final class NefSign {
   }
 
   public void sign(File in, File out) throws IOException, GeneralSecurityException {
-    byte[] apk = read(in);
-    ByteBuffer b = ByteBuffer.wrap(apk).order(ByteOrder.LITTLE_ENDIAN);
-    int eocd = apk.length - 22;
-    while (eocd >= 0 && b.getInt(eocd) != 0x06054b50) eocd--;
-    if (eocd < 0) throw new IOException("bukan APK/ZIP");
-    int cd = b.getInt(eocd + 16);
+    try (RandomAccessFile r = new RandomAccessFile(in, "r")) {
+      long total = r.length();
+      if (total > Integer.MAX_VALUE) throw new IOException("APK di atas 2 GB tidak didukung");
+      byte[] tail = new byte[(int) Math.min(total, 65557)];
+      r.seek(total - tail.length);
+      r.readFully(tail);
+      ByteBuffer t = ByteBuffer.wrap(tail).order(ByteOrder.LITTLE_ENDIAN);
+      int p = tail.length - 22;
+      while (p >= 0 && t.getInt(p) != 0x06054b50) p--;
+      if (p < 0) throw new IOException("bukan APK/ZIP");
+      long eocd = total - tail.length + p;
+      long cd = t.getInt(p + 16);
+      byte[] end = Arrays.copyOfRange(tail, p, tail.length);
 
-    byte[] digest = digest(apk, new int[] {0, cd, cd, eocd, eocd, apk.length});
-    byte[] signed = cat(
-        lp(lp(cat(u32(ALG_RSA_SHA256), lp(digest)))),
-        lp(lp(cert)),
-        lp(new byte[0]));
-    byte[] signer = cat(
-        lp(signed),
-        lp(lp(cat(u32(ALG_RSA_SHA256), lp(sign(key, signed))))),
-        lp(pub));
-    byte[] value = lp(lp(signer));
-    byte[] pair = cat(u64(value.length + 4), u32(V2_ID), value);
-    long size = pair.length + 24;
-    byte[] block = cat(u64(size), pair, u64(size), "APK Sig Block 42".getBytes("US-ASCII"));
+      byte[] digest = digest(r, new long[] {0, cd, cd, eocd, eocd, total});
+      byte[] signed = cat(
+          lp(lp(cat(u32(ALG_RSA_SHA256), lp(digest)))),
+          lp(lp(cert)),
+          lp(new byte[0]));
+      byte[] signer = cat(
+          lp(signed),
+          lp(lp(cat(u32(ALG_RSA_SHA256), lp(sign(key, signed))))),
+          lp(pub));
+      byte[] value = lp(lp(signer));
+      byte[] pair = cat(u64(value.length + 4), u32(V2_ID), value);
+      long size = pair.length + 24;
+      byte[] block = cat(u64(size), pair, u64(size), "APK Sig Block 42".getBytes("US-ASCII"));
 
-    byte[] end = Arrays.copyOfRange(apk, eocd, apk.length);
-    ByteBuffer.wrap(end).order(ByteOrder.LITTLE_ENDIAN).putInt(16, cd + block.length);
-    try (OutputStream o = new FileOutputStream(out)) {
-      o.write(apk, 0, cd);
-      o.write(block);
-      o.write(apk, cd, eocd - cd);
-      o.write(end);
+      ByteBuffer.wrap(end).order(ByteOrder.LITTLE_ENDIAN).putInt(16, (int) (cd + block.length));
+      try (OutputStream o = new FileOutputStream(out)) {
+        salin(r, 0, cd, o);
+        o.write(block);
+        salin(r, cd, eocd, o);
+        o.write(end);
+      }
     }
   }
 
-  private static byte[] digest(byte[] data, int[] ranges) throws GeneralSecurityException {
+  private static void salin(RandomAccessFile r, long dari, long sampai, OutputStream o) throws IOException {
+    byte[] buf = new byte[CHUNK];
+    r.seek(dari);
+    for (long off = dari; off < sampai; off += CHUNK) {
+      int len = (int) Math.min(CHUNK, sampai - off);
+      r.readFully(buf, 0, len);
+      o.write(buf, 0, len);
+    }
+  }
+
+  private static byte[] digest(RandomAccessFile r, long[] ranges) throws IOException, GeneralSecurityException {
     MessageDigest md = MessageDigest.getInstance("SHA-256");
     ByteArrayOutputStream all = new ByteArrayOutputStream();
+    byte[] buf = new byte[CHUNK];
     int count = 0;
     for (int i = 0; i < ranges.length; i += 2) {
-      for (int off = ranges[i]; off < ranges[i + 1]; off += CHUNK) {
-        int len = Math.min(CHUNK, ranges[i + 1] - off);
+      r.seek(ranges[i]);
+      for (long off = ranges[i]; off < ranges[i + 1]; off += CHUNK) {
+        int len = (int) Math.min(CHUNK, ranges[i + 1] - off);
+        r.readFully(buf, 0, len);
         md.update((byte) 0xa5);
         md.update(u32(len));
-        md.update(data, off, len);
+        md.update(buf, 0, len);
         byte[] d = md.digest();
         all.write(d, 0, d.length);
         count++;

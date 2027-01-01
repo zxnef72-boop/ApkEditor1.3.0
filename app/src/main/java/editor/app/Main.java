@@ -239,6 +239,12 @@ public class Main extends Activity {
     pensil.setPadding(dp(10), 0, dp(10), 0);
     pensil.setOnClickListener(v -> gantiNama());
     hd.addView(pensil, new LinearLayout.LayoutParams(WC, MP));
+    tbAdb = new ImageView(this);
+    tbAdb.setImageDrawable(ikonAdb());
+    tbAdb.setPadding(dp(10), 0, dp(10), 0);
+    tbAdb.setVisibility(View.GONE);
+    tbAdb.setOnClickListener(v -> layarAdb());
+    hd.addView(tbAdb, new LinearLayout.LayoutParams(WC, MP));
     hd.addView(pl, new LinearLayout.LayoutParams(WC, MP));
     hd.addView(mo, new LinearLayout.LayoutParams(WC, MP));
     root.addView(hd, new LinearLayout.LayoutParams(MP, dp(54)));
@@ -1300,13 +1306,17 @@ public class Main extends Activity {
     toast("Dimuat ulang");
   }
 
+  ImageView tbAdb;
+
   void header() {
     if (inTerm) {
       judul.setText("Terminal");
       if (pensil != null) { pensil.setVisibility(View.GONE); tbUrung.setVisibility(View.GONE); tbUlang.setVisibility(View.GONE); }
-      sub.setText(term.linux ? "ubuntu (proot)" : term.debian ? "debian (proot)" : "sh");
+      if (tbAdb != null) tbAdb.setVisibility(!term.linux && !term.debian ? View.VISIBLE : View.GONE);
+      sub.setText(term.linux ? "ubuntu (nefroot)" : term.debian ? "debian (nefroot)" : "sh");
       return;
     }
+    if (tbAdb != null) tbAdb.setVisibility(View.GONE);
     Doc d = aktif();
     judul.setText(nama(d) + (d.dirty ? " *" : ""));
     if (pensil != null) { pensil.setVisibility(View.VISIBLE); tbUrung.setVisibility(View.VISIBLE); tbUlang.setVisibility(View.VISIBLE); }
@@ -1366,14 +1376,14 @@ public class Main extends Activity {
       case "lua": h = "LU"; w = 0xFF1E3A8A; break;
     }
     float dp = getResources().getDisplayMetrics().density;
-    int u = (int) (18 * dp);
+    int u = (int) (22 * dp);
     android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(u, u, android.graphics.Bitmap.Config.ARGB_8888);
     android.graphics.Canvas cv = new android.graphics.Canvas(b);
     android.graphics.Paint q = new android.graphics.Paint(1);
     q.setColor(w);
     cv.drawRoundRect(new android.graphics.RectF(0, 0, u, u), 4 * dp, 4 * dp, q);
     q.setColor(x.equals("js") ? 0xFF000000 : 0xFFFFFFFF);
-    q.setTextSize(10 * dp);
+    q.setTextSize(12 * dp);
     q.setFakeBoldText(true);
     q.setTextAlign(android.graphics.Paint.Align.CENTER);
     cv.drawText(h, u / 2f, u / 2f - (q.ascent() + q.descent()) / 2, q);
@@ -1387,13 +1397,13 @@ public class Main extends Activity {
     if (termOpen) {
       for (int i = 0; i < terms.size(); i++) {
         final Term tt = terms.get(i);
-        tabs.addView(ikon(item("Terminal " + (i + 1), inTerm && tt == term, v -> pilihTerm(tt), v -> tutupTermX(tt)), "x.term"));
+        tabs.addView(ikon(item("Terminal " + (i + 1), inTerm && tt == term, v -> pilihTerm(tt), v -> tutupTermX(tt)), "x.term"), new LinearLayout.LayoutParams(WC, MP));
       }
     }
     for (int i = 0; i < docs.size(); i++) {
       final int ix = i;
       Doc d = docs.get(i);
-      tabs.addView(ikon(item(nama(d) + (d.dirty ? " *" : ""), !inTerm && i == cur, v -> pilih(ix), v -> tutup(ix)), nama(d)));
+      tabs.addView(ikon(item(nama(d) + (d.dirty ? " *" : ""), !inTerm && i == cur, v -> pilih(ix), v -> tutup(ix)), nama(d)), new LinearLayout.LayoutParams(WC, MP));
     }
     header();
   }
@@ -1562,6 +1572,7 @@ public class Main extends Activity {
 
   void buka(File f) {
     String p = f.getAbsolutePath();
+    if (p.toLowerCase().matches(".*[.](obj|vrm|glb)$")) { ObjView.tampil(this, f); return; }
     komit();
     sinkron();
     for (int i = 0; i < docs.size(); i++) {
@@ -2140,7 +2151,7 @@ public class Main extends Activity {
       File ke = tujuan(d);
       tempelKe(ke, () -> daftar(d));
     });
-    tombolBar(tb, Ikon.PILIH, "Pilih", v -> { dl.dismiss(); pilihFolder(d); });
+    tombolBar(tb, Ikon.PILIH, "Pilih", v -> { dl.dismiss(); pilihFolder(tujuan(d)); });
     tombolBar(tb, Ikon.TUTUP, "Tutup", v -> dl.dismiss());
     akar.addView(tb, new LinearLayout.LayoutParams(MP, WC));
     View pemisah = new View(this);
@@ -2290,6 +2301,22 @@ public class Main extends Activity {
     public void folder(String f) { folderGame = f; }
 
     @android.webkit.JavascriptInterface
+    public void buatGame(String f) {
+      runOnUiThread(() -> {
+        String p = f.trim();
+        if (!p.startsWith("/")) { toast("Folder tidak valid"); return; }
+        File dir = new File(p), m = new File(dir, "Main.java");
+        if (m.exists()) { toast("Main.java sudah ada, tidak ditimpa"); return; }
+        if (!dir.isDirectory() && !dir.mkdirs()) { toast("Folder gagal dibuat"); return; }
+        try {
+          byte[] isi = aset("tpl/game/Main.java");
+          try (FileOutputStream o = new FileOutputStream(m)) { o.write(isi); }
+          toast("Project dibuat di " + p);
+        } catch (Exception e) { toast("Gagal: " + e.getMessage()); }
+      });
+    }
+
+    @android.webkit.JavascriptInterface
     public void opsi(String u, boolean full, boolean blok) {
       String x = u.trim().replaceAll("\\s", "");
       if (x.startsWith("http://")) x = "https://" + x.substring(7);
@@ -2317,6 +2344,17 @@ public class Main extends Activity {
         if (!k.matches("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+")) { toast("Nama paket tidak valid"); return; }
         if (!v.matches("[0-9A-Za-z._-]+")) { toast("Version name tidak valid"); return; }
         if (!c.matches("[1-9][0-9]{0,8}")) { toast("Version code harus angka"); return; }
+        if (tpl.equals("blank") && !folderGame.isEmpty()) {
+          File fj = new File(folderGame);
+          if (!fj.isDirectory()) { toast("Folder tidak ada: " + folderGame); return; }
+          if (adaJava(fj, false) || adaJava(new File(fj, "src"), true)) {
+            if (!new File(fj, "Main.java").isFile()) { toast("Main.java tidak ada di " + folderGame); return; }
+            if (!new File(NefGame.TOOLCHAIN).isDirectory()) { toast("Toolchain belum ada di " + NefGame.TOOLCHAIN); return; }
+            d.dismiss();
+            nefGame(n, k, v, Integer.parseInt(c));
+            return;
+          }
+        }
         if (!tpl.equals("game")) {
           d.dismiss();
           nefBuild(tpl.equals("blank") ? "blank" : "html", n, k, v, Integer.parseInt(c));
@@ -2360,6 +2398,16 @@ public class Main extends Activity {
       ikonBuild = f.getAbsolutePath();
       if (wvBuild != null) wvBuild.evaluateJavascript("ikonOk()", null);
     } catch (Exception e) { toast("Gambar gagal dibaca"); }
+  }
+
+  boolean adaJava(File d, boolean dalam) {
+    File[] isi = d.listFiles();
+    if (isi == null) return false;
+    for (File x : isi) {
+      if (x.isDirectory()) { if (dalam && adaJava(x, true)) return true; }
+      else if (x.getName().endsWith(".java")) return true;
+    }
+    return false;
   }
 
   void salinPohon(String a, File f) throws IOException {
@@ -2438,19 +2486,20 @@ public class Main extends Activity {
 
   void nefGame(String nama, String pkg, String vname, int vcode) {
     final String ikon = ikonBuild, folder = folderGame;
-    final android.app.ProgressDialog dlgBuild = layarTunggu("Mengompilasi game...");
+    final android.app.ProgressDialog dlgBuild = layarTunggu("Mengompilasi...");
     new Thread(() -> {
       String pesan;
       try {
-        java.util.Map<String, byte[]> f = NefGame.compile(new File(folder), new File(getCacheDir(), "nefgame"));
+        java.util.Map<String, File> besar = new java.util.LinkedHashMap<>();
+        java.util.Map<String, byte[]> f = NefGame.compile(new File(folder), new File(getCacheDir(), "nefgame"), besar);
         if (ikon != null) {
           try (InputStream in = new FileInputStream(ikon)) { f.put("res/drawable/icon.png", NefApk.bytes(in)); }
         }
         File out = new File("/sdcard/" + nama.replaceAll("[^A-Za-z0-9._ -]", "_") + ".apk");
         try (InputStream base = getAssets().open("nef/blank.apk")) {
-          NefApk.build(base, f, pkg, nama, vname, vcode, "game.Main", NefSign.load(new File("/sdcard/EditorKeys")), out);
+          NefApk.build(base, f, besar, pkg, nama, vname, vcode, NefGame.utama, NefSign.load(new File("/sdcard/EditorKeys")), out);
         }
-        pesan = "Selesai: " + out.getPath();
+        pesan = "Selesai: " + out.getPath() + "\nBackend: " + NefGame.backend;
       } catch (Throwable e) {
         pesan = "Build gagal: " + e.getMessage();
       }
@@ -2542,43 +2591,150 @@ public class Main extends Activity {
   }
 
   void modeAdb() {
-    modeLinux(false);
-    final Term t = term;
-    android.widget.LinearLayout k = new android.widget.LinearLayout(this);
-    k.setOrientation(android.widget.LinearLayout.VERTICAL);
-    final android.widget.EditText[] e = new android.widget.EditText[3];
-    String[] label = {"Port pairing (kosongkan jika sudah pernah)", "Kode pairing", "Port koneksi"};
-    for (int i = 0; i < 3; i++) {
-      e[i] = new android.widget.EditText(this);
-      e[i].setHint(label[i]);
-      e[i].setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-      k.addView(e[i]);
-    }
-    new android.app.AlertDialog.Builder(this).setTitle("Wireless debugging").setView(k)
-      .setNegativeButton("Lewati", null)
-      .setPositiveButton("Sambung", (d, w) -> {
-        final String pp = e[0].getText().toString().trim();
-        final String kode = e[1].getText().toString().trim();
-        final String port = e[2].getText().toString().trim();
-        new Thread(() -> {
-          try {
-            File dasar = getFilesDir(), dir = new File(dasar, "adb");
-            dir.mkdirs();
-            for (String n : getAssets().list("pd/adb"))
-              lx.salinAset("pd/adb/" + n, new File(dir, n), true);
-            String s = "export HOME=" + dasar + " TMPDIR=" + dir + " LD_LIBRARY_PATH=" + dir
-              + " ANDROID_ADB_SERVER_PORT=5038\nexec " + dir + "/adb \"$@\"\n";
-            java.io.FileOutputStream o = new java.io.FileOutputStream(new File(dasar, "adb.sh"));
-            o.write(s.getBytes("UTF-8"));
-            o.close();
-            if (pp.length() > 0) t.log(adb("pair", "localhost:" + pp, kode));
-            t.log(adb("connect", "localhost:" + port));
-            t.log("\nKetik: sh ~/adb.sh shell\n");
-          } catch (Exception ex) {
-            t.log("\nGagal: " + ex.getMessage() + "\n");
-          }
-        }).start();
+    modeTab(false);
+  }
+
+  TextView adbStatus;
+
+  String jalanAdb(String... arg) {
+    return AdbService.jalan(this, arg);
+  }
+
+  void perintahAdb(final String... arg) {
+    if (adbStatus != null) adbStatus.setText("Tunggu...");
+    new Thread(() -> {
+      final String pesan = arg.length > 0 ? jalanAdb(arg) : "";
+      final boolean sambung = jalanAdb("devices").contains("\tdevice");
+      h.post(() -> {
+        if (adbStatus != null)
+          adbStatus.setText(sambung ? "ADB tersambung\nDi terminal ketik: sh ~/adb.sh shell" : "ADB belum tersambung");
+        if (pesan.trim().length() > 0) toast(pesan.trim());
+      });
+    }).start();
+  }
+
+  android.graphics.drawable.GradientDrawable bulatAdb(int warna, int sudut) {
+    android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+    g.setColor(warna);
+    g.setCornerRadius(dp(sudut));
+    return g;
+  }
+
+  TextView labelAdb(LinearLayout induk, String isi, int ukur, int warna) {
+    TextView t = new TextView(this);
+    t.setText(isi);
+    t.setTextSize(ukur);
+    t.setTextColor(warna);
+    t.setPadding(0, dp(4), 0, dp(8));
+    induk.addView(t, new LinearLayout.LayoutParams(MP, WC));
+    return t;
+  }
+
+  void tombolAdb(LinearLayout induk, String isi, View.OnClickListener aksi) {
+    TextView t = new TextView(this);
+    t.setText(isi);
+    t.setTextSize(15);
+    t.setTextColor(0xFF000000);
+    t.setBackground(bulatAdb(0xFFFFFFFF, 24));
+    t.setPadding(dp(28), dp(12), dp(28), dp(12));
+    t.setOnClickListener(aksi);
+    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(WC, WC);
+    p.topMargin = dp(8);
+    induk.addView(t, p);
+  }
+
+  LinearLayout kartuAdb(LinearLayout induk) {
+    LinearLayout k = new LinearLayout(this);
+    k.setOrientation(LinearLayout.VERTICAL);
+    k.setBackground(bulatAdb(0xFF1E1E1E, 20));
+    k.setPadding(dp(18), dp(16), dp(18), dp(16));
+    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(MP, WC);
+    p.bottomMargin = dp(12);
+    induk.addView(k, p);
+    return k;
+  }
+
+  android.widget.EditText angkaAdb(LinearLayout induk, String petunjuk) {
+    android.widget.EditText e = new android.widget.EditText(this);
+    e.setHint(petunjuk);
+    e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+    induk.addView(e);
+    return e;
+  }
+
+  void panduanAdb() {
+    new android.app.AlertDialog.Builder(this).setTitle("Panduan")
+      .setMessage("1. Sambungkan HP ke Wi-Fi.\n2. Buka Opsi pengembang, nyalakan Wireless debugging.\n"
+        + "3. Tekan Pairing, lalu pilih kode penyambungan.\n4. Ketik 6 angka di notifikasi.\n"
+        + "5. Lain kali cukup tekan Start.")
+      .setNegativeButton("Tutup", null)
+      .setPositiveButton("Buka Pengaturan", (d, w) -> {
+        try {
+          startActivity(new android.content.Intent("android.settings.APPLICATION_DEVELOPMENT_SETTINGS"));
+        } catch (Exception e) {
+          toast("Buka Opsi pengembang secara manual");
+        }
       }).show();
+  }
+
+  void pairingAdb() {
+    AdbService.kirim(this, AdbService.PAIR);
+    try {
+      startActivity(new android.content.Intent("android.settings.APPLICATION_DEVELOPMENT_SETTINGS"));
+    } catch (Exception e) {
+      toast("Buka Opsi pengembang secara manual");
+    }
+  }
+
+  void mulaiAdb() {
+    AdbService.kirim(this, AdbService.SAMBUNG);
+    if (adbStatus != null) adbStatus.setText("Mencari port...");
+  }
+
+  void layarAdb() {
+    final android.app.Dialog d = new android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar);
+    LinearLayout isi = new LinearLayout(this);
+    isi.setOrientation(LinearLayout.VERTICAL);
+    isi.setPadding(dp(14), dp(14), dp(14), dp(14));
+    labelAdb(isi, "ADB", 24, 0xFFFFFFFF);
+    adbStatus = labelAdb(kartuAdb(isi), "Memeriksa...", 17, 0xFFFFFFFF);
+    LinearLayout k = kartuAdb(isi);
+    labelAdb(k, "Start via Wireless debugging", 17, 0xFFFFFFFF);
+    labelAdb(k, "Untuk Android 11 ke atas, langsung dari HP tanpa komputer.", 14, 0xFFBBBBBB);
+    tombolAdb(k, "Panduan", v -> panduanAdb());
+    tombolAdb(k, "Pairing", v -> pairingAdb());
+    tombolAdb(k, "Start", v -> mulaiAdb());
+    android.widget.ScrollView sc = new android.widget.ScrollView(this);
+    sc.setBackgroundColor(0xFF121212);
+    sc.addView(isi);
+    d.setContentView(sc);
+    d.setOnDismissListener(x -> { adbStatus = null; AdbService.selesai = null; });
+    AdbService.selesai = () -> perintahAdb();
+    d.show();
+    perintahAdb();
+  }
+
+  android.graphics.drawable.Drawable ikonAdb() {
+    return new android.graphics.drawable.Drawable() {
+      final android.graphics.Paint p = new android.graphics.Paint(1);
+      @Override public void draw(android.graphics.Canvas c) {
+        float w = getBounds().width(), x = getBounds().exactCenterX(), y = getBounds().top + w * 0.78f;
+        p.setColor(0xFFFFFFFF);
+        p.setStrokeWidth(w * 0.09f);
+        p.setStyle(android.graphics.Paint.Style.FILL);
+        c.drawCircle(x, y, w * 0.08f, p);
+        p.setStyle(android.graphics.Paint.Style.STROKE);
+        for (int i = 1; i <= 2; i++) {
+          float r = w * 0.25f * i;
+          c.drawArc(new android.graphics.RectF(x - r, y - r, x + r, y + r), 225, 90, false, p);
+        }
+      }
+      @Override public void setAlpha(int a) { p.setAlpha(a); }
+      @Override public void setColorFilter(android.graphics.ColorFilter f) { p.setColorFilter(f); }
+      @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+      @Override public int getIntrinsicWidth() { return dp(22); }
+      @Override public int getIntrinsicHeight() { return dp(22); }
+    };
   }
 
   String adb(String... arg) throws Exception {
@@ -2595,6 +2751,29 @@ public class Main extends Activity {
       if (ln.startsWith("connected") || ln.startsWith("already") || ln.startsWith("failed") || ln.startsWith("Successfully")) break;
     }
     return b.toString();
+  }
+
+  void modeTab(boolean ubuntu) {
+    boolean tabBaru = termOpen || term.pr != null;
+    Term t = tabBaru ? new Term() : term;
+    if (!tabBaru) {
+      t.destroy();
+      t.clear();
+    }
+    t.linux = ubuntu;
+    t.debian = false;
+    if (tabBaru) {
+      terms.add(t);
+      ((android.view.ViewGroup) term.panel.getParent()).addView(t.panel, new FrameLayout.LayoutParams(MP, MP));
+      pilihTerm(t);
+    } else {
+      bukaTerm();
+    }
+    if (ubuntu && !lx.siap()) {
+      t.destroy();
+      t.cetak("\n\u001b[1mMemasang Linux (Ubuntu)\u001b[0m\n\n");
+      lx.pasang(t);
+    }
   }
 
   void modeLinux(boolean on) {
@@ -2663,7 +2842,6 @@ public class Main extends Activity {
         lx.bin.mkdirs();
         lx.lib.mkdirs();
         lx.tmp.mkdirs();
-        lx.segarkan();
         { deb.arsip.getParentFile().mkdirs(); if (Arrays.asList(getAssets().list("")).contains("debian.bin")) lx.salinAset("debian.bin", deb.arsip, true); else lx.unduh(Debian.URL_ROOTFS, deb.arsip, t); }
         t.log("Mengekstrak...\n");
         final android.app.ProgressDialog[] putar = {null};
@@ -2707,7 +2885,7 @@ public class Main extends Activity {
       case 4: modeDebian(); break;
       case 5: ukuran(fs + 1); break;
       case 6: ukuran(fs - 1); break;
-      case 7: modeLinux(true); break;
+      case 7: modeTab(true); break;
       case 8: modeAdb(); break;
       case 9: formBuild(); break;
       default: break;
@@ -2725,9 +2903,9 @@ public class Main extends Activity {
     bg.setCornerRadius(dp(6));
     col.setBackground(bg);
     String[] nama = {"Buka file", "File baru", "Simpan sebagai", "Debian", "Font +",
-        "Font -", "Ubuntu", "Terminal Android", "Build APK", "Muat ulang"};
+        "Font -", "Ubuntu", "Terminal Android", "Build APK", "Muat ulang", "Scene 2D"};
     int[] tipe = {Ikon.BUKA, Ikon.BARU, Ikon.SIMPAN, Ikon.TERM, Ikon.FONT_PLUS,
-        Ikon.FONT_MIN, Ikon.LINUX, Ikon.ANDROID, Ikon.APK, Ikon.MUAT};
+        Ikon.FONT_MIN, Ikon.LINUX, Ikon.ANDROID, Ikon.APK, Ikon.MUAT, Ikon.FILE};
     for (int i = 0; i < nama.length; i++) {
       final int id = i + 1;
       TextView t = new TextView(this);
@@ -2737,7 +2915,7 @@ public class Main extends Activity {
       t.setGravity(Gravity.CENTER_VERTICAL);
       t.setPadding(dp(16), dp(12), dp(24), dp(12));
       pasangIkon(t, tipe[i]);
-      t.setOnClickListener(v -> { pw.dismiss(); if (id == 10) muatUlang(); else aksiMenu(id); });
+      t.setOnClickListener(v -> { pw.dismiss(); if (id == 10) muatUlang(); else if (id == 11) Adegan.tampil(this); else aksiMenu(id); });
       col.addView(t, new LinearLayout.LayoutParams(MP, WC));
     }
     tambahPlugin(col, pw);
@@ -2890,7 +3068,7 @@ public class Main extends Activity {
         case 4: modeDebian(); break;
         case 5: ukuran(fs + 1); break;
         case 6: ukuran(fs - 1); break;
-        case 7: modeLinux(true); break;
+        case 7: modeTab(true); break;
         case 8: modeAdb(); break;
         case 9: formBuild(); break;
         default: break;
@@ -2925,16 +3103,11 @@ public class Main extends Activity {
     File bin = new File(root, "bin"), lib = new File(root, "lib"), rfs = new File(root, "rootfs"), tmp = new File(root, "tmp");
 
     boolean siap() {
-      return new File(bin, "proot").exists() && new File(rfs, "usr/bin/env").exists();
+      return new File(rfs, "usr/bin/env").exists();
     }
 
     void env(Map<String, String> e) {
       tmp.mkdirs();
-      e.put("LD_LIBRARY_PATH", lib.getAbsolutePath());
-      e.put("PROOT_LOADER", new File(bin, "loader").getAbsolutePath());
-      File l32 = new File(bin, "loader32");
-      if (l32.exists()) e.put("PROOT_LOADER_32", l32.getAbsolutePath());
-      e.put("PROOT_TMP_DIR", tmp.getAbsolutePath());
     }
 
     void hias() {
@@ -2966,29 +3139,11 @@ public class Main extends Activity {
     }
 
     List<String> masuk() {
-      List<String> lama = Arrays.asList(new File(bin, "proot").getAbsolutePath(), "--link2symlink", "-0", "--kill-on-exit",
-          "-r", rfs.getAbsolutePath(), "-b", "/dev", "-b", "/proc", "-b", "/sys", "-b", "/sdcard", "-w", "/root",
+      File nef = new File(getApplicationInfo().nativeLibraryDir, "libnefroot.so");
+      return Arrays.asList("/system/bin/env",
+          "NEFROOT_ROOT=" + rfs.getAbsolutePath(), "HOME=/root", "/system/bin/sh", "-c", "exec \"$0\" \"$@\"", nef.getAbsolutePath(),
           "/usr/bin/env", "-i", "HOME=/root", "USER=root", "LANG=C.UTF-8", "TERM=xterm-256color", "COLORTERM=truecolor", "DEBIAN_FRONTEND=noninteractive",
           "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "/bin/bash");
-      File nef = new File(getApplicationInfo().nativeLibraryDir, "libnefroot.so");
-      if (!nef.exists() || new File("/sdcard/pakai_proot").exists()) return lama;
-      List<String> baru = new java.util.ArrayList<String>(Arrays.asList("/system/bin/env",
-          "NEFROOT_ROOT=" + rfs.getAbsolutePath(), "HOME=/root", "/system/bin/sh", "-c", "exec \"$0\" \"$@\"", nef.getAbsolutePath()));
-      baru.addAll(lama.subList(lama.indexOf("/usr/bin/env"), lama.size()));
-      return baru;
-    }
-
-    void segarkan() throws Exception {
-      String v = String.valueOf(getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime);
-      File tanda = new File(root, "versi-" + v);
-      if (tanda.exists()) return;
-      String[] isi = {"bin/proot", "bin/loader", "bin/loader32", "lib/libtalloc.so.2", "lib/libandroid-shmem.so"};
-      for (String n : isi) {
-        File baru = new File(root, n + ".baru");
-        salinAset("pd/" + n, baru, !n.endsWith("32"));
-        if (baru.exists() && !baru.renameTo(new File(root, n))) throw new IOException("gagal ganti " + n);
-      }
-      tanda.createNewFile();
     }
 
     void salinAset(String a, File f, boolean wajib) throws IOException {
@@ -3101,7 +3256,7 @@ public class Main extends Activity {
         new File(rfs, "etc/apt/apt.conf.d").mkdirs();
         tulisFile(new File(rfs, "etc/apt/apt.conf.d/99force-ipv4"), "Acquire::ForceIPv4 \"true\";\n");
       tulisFile(new File(rfs, "etc/hosts"), "127.0.0.1 localhost\n::1 localhost\n");
-      tulisFile(new File(rfs, "etc/apt/apt.conf.d/99proot"), "APT::Sandbox::User \"root\";\n");
+      tulisFile(new File(rfs, "etc/apt/apt.conf.d/99nefroot"), "APT::Sandbox::User \"root\";\n");
       new File(rfs, "sdcard").mkdirs();
       new File(rfs, "root").mkdirs();
     }
@@ -3112,15 +3267,10 @@ public class Main extends Activity {
       new Thread(() -> {
         try {
           h.post(() -> { muter = new android.app.ProgressDialog(Main.this); muter.setMessage("Menyiapkan Linux..."); muter.setCancelable(false); muter.show(); });
-          diam(langkah("1/5", "Menyiapkan proot"));
+          diam(langkah("1/5", "Menyiapkan folder"));
           bin.mkdirs();
           lib.mkdirs();
           tmp.mkdirs();
-          salinAset("pd/bin/proot", new File(bin, "proot"), true);
-          salinAset("pd/bin/loader", new File(bin, "loader"), true);
-          salinAset("pd/bin/loader32", new File(bin, "loader32"), false);
-          salinAset("pd/lib/libtalloc.so.2", new File(lib, "libtalloc.so.2"), true);
-          salinAset("pd/lib/libandroid-shmem.so", new File(lib, "libandroid-shmem.so"), true);
           diam("      " + hijau("selesai") + "\n");
           File lokal = new File("/sdcard/rootfs.tar.gz");
           boolean pakaiLokal = lokal.exists();
@@ -3148,8 +3298,11 @@ public class Main extends Activity {
           sp.start();
           hapusRek(rfs);
           rfs.mkdirs();
-          ProcessBuilder pb = new ProcessBuilder(new File(bin, "proot").getAbsolutePath(), "--link2symlink", "-0",
-              "/system/bin/tar", "-xzf", tar.getAbsolutePath(), "-C", rfs.getAbsolutePath());
+          File nefX = new File(getApplicationInfo().nativeLibraryDir, "libnefroot.so");
+          List<String> cmdX = new java.util.ArrayList<String>(Arrays.asList(
+              "/system/bin/sh", "-c", "exec \"$0\" \"$@\"", nefX.getAbsolutePath()));
+          cmdX.addAll(Arrays.asList("/system/bin/tar", "-xzf", tar.getAbsolutePath(), "-C", rfs.getAbsolutePath()));
+          ProcessBuilder pb = new ProcessBuilder(cmdX);
           env(pb.environment());
           pb.redirectErrorStream(true);
           Process p = pb.start();
@@ -3354,7 +3507,6 @@ public class Main extends Activity {
         cmd.add(String.valueOf(r));
         ProcessBuilder pb;
         if (debian && !linux && deb.siap()) {
-          try { lx.segarkan(); } catch (Exception ex2) { cetak("[proot gagal diperbarui: " + ex2.getMessage() + "]\n"); }
           try { deb.hias(); } catch (IOException ex3) {}
           cmd.addAll(deb.masuk(getApplicationInfo().nativeLibraryDir));
           pb = new ProcessBuilder(cmd);
@@ -3362,7 +3514,6 @@ public class Main extends Activity {
           pb.directory(lx.root);
         } else if (linux && lx.siap()) {
           lx.hias();
-          try { lx.segarkan(); } catch (Exception ex1) { cetak("[proot gagal diperbarui: " + ex1.getMessage() + "]\n"); }
           try { lx.konfig(); } catch (Exception ex0) {}
           cmd.addAll(lx.masuk());
           pb = new ProcessBuilder(cmd);
@@ -3373,6 +3524,21 @@ public class Main extends Activity {
           pb = new ProcessBuilder(cmd);
           Map<String, String> en = pb.environment();
           en.put("HOME", getFilesDir().getAbsolutePath());
+          try {
+            File rc = new File(getFilesDir(), "shrc");
+            java.io.FileOutputStream orc = new java.io.FileOutputStream(rc);
+            orc.write(". /system/etc/mkshrc\nset +o emacs\n".getBytes("UTF-8"));
+            orc.close();
+            en.put("ENV", rc.getAbsolutePath());
+          } catch (Exception ex5) {}
+          try {
+            File nshBin = new File(getFilesDir(), "bin");
+            nshBin.mkdirs();
+            File nshLn = new File(nshBin, "nsh");
+            nshLn.delete();
+            android.system.Os.symlink(getApplicationInfo().nativeLibraryDir + "/libnsh.so", nshLn.getAbsolutePath());
+            en.put("PATH", nshBin + ":" + System.getenv("PATH"));
+          } catch (Exception ex4) {}
           en.put("TERM", "xterm-256color");
           en.put("COLORTERM", "truecolor");
           File w = null;
@@ -3438,6 +3604,546 @@ public class Main extends Activity {
       pr = null;
       os = null;
       p.destroy();
+    }
+  }
+}
+
+
+// Penampil model 3D (.obj, .glb, .vrm)
+final class ObjView implements android.opengl.GLSurfaceView.Renderer {
+  static final class Bahan {
+    float r = 0.8f, g = 0.8f, b = 0.82f;
+    String gambar;
+    byte[] isiGambar;
+    float batas = 0.4f;
+    boolean tembus;
+    float[] data = new float[8 * 1024];
+    int n, tex;
+    java.nio.FloatBuffer buf;
+    void isi(float x) {
+      if (n == data.length) data = java.util.Arrays.copyOf(data, n * 2);
+      data[n++] = x;
+    }
+  }
+
+  static final class Model {
+    final java.util.LinkedHashMap<String, Bahan> bahan = new java.util.LinkedHashMap<>();
+    final float[] min = {1e30f, 1e30f, 1e30f}, max = {-1e30f, -1e30f, -1e30f};
+    int segitiga;
+    boolean glb;
+  }
+
+  static final class Daftar {
+    float[] a = new float[3000];
+    int n;
+    void tambah(float x) {
+      if (n == a.length) a = java.util.Arrays.copyOf(a, n * 2);
+      a[n++] = x;
+    }
+  }
+
+  static int indeks(String s, int jumlah) {
+    int i = Integer.parseInt(s);
+    return i < 0 ? jumlah + i : i - 1;
+  }
+
+  static void bacaMtl(java.io.File f, Model m) throws java.io.IOException {
+    if (!f.exists()) return;
+    try (java.io.BufferedReader in = new java.io.BufferedReader(new java.io.FileReader(f))) {
+      Bahan b = null;
+      String s;
+      while ((s = in.readLine()) != null) {
+        s = s.trim();
+        String[] k = s.split("\\s+");
+        if (s.startsWith("newmtl ")) {
+          b = new Bahan();
+          m.bahan.put(s.substring(7).trim(), b);
+        } else if (b != null && k[0].equals("Kd") && k.length >= 4) {
+          b.r = Float.parseFloat(k[1]);
+          b.g = Float.parseFloat(k[2]);
+          b.b = Float.parseFloat(k[3]);
+        } else if (b != null && k[0].equals("map_Kd") && k.length > 1) {
+          String nama = k[k.length - 1].replace('\\', '/');
+          java.io.File g = new java.io.File(f.getParentFile(), nama);
+          if (!g.exists()) g = new java.io.File(f.getParentFile(), new java.io.File(nama).getName());
+          b.gambar = g.getPath();
+        }
+      }
+    }
+  }
+
+  static Model baca(java.io.File f) throws java.io.IOException {
+    Model m = new Model();
+    Daftar v = new Daftar(), t = new Daftar(), vn = new Daftar();
+    Bahan b = null;
+    try (java.io.BufferedReader in = new java.io.BufferedReader(new java.io.FileReader(f))) {
+      String s;
+      while ((s = in.readLine()) != null) {
+        s = s.trim();
+        if (s.isEmpty() || s.charAt(0) == '#') continue;
+        String[] k = s.split("\\s+");
+        if (k[0].equals("v") && k.length >= 4) {
+          for (int i = 0; i < 3; i++) {
+            float x = Float.parseFloat(k[i + 1]);
+            v.tambah(x);
+            m.min[i] = Math.min(m.min[i], x);
+            m.max[i] = Math.max(m.max[i], x);
+          }
+        } else if (k[0].equals("vt") && k.length >= 3) {
+          t.tambah(Float.parseFloat(k[1]));
+          t.tambah(Float.parseFloat(k[2]));
+        } else if (k[0].equals("vn") && k.length >= 4) {
+          for (int i = 1; i <= 3; i++) vn.tambah(Float.parseFloat(k[i]));
+        } else if (k[0].equals("mtllib")) {
+          bacaMtl(new java.io.File(f.getParentFile(), s.substring(6).trim()), m);
+        } else if (k[0].equals("usemtl")) {
+          String nama = s.substring(6).trim();
+          b = m.bahan.get(nama);
+          if (b == null) m.bahan.put(nama, b = new Bahan());
+        } else if (k[0].equals("f") && k.length >= 4) {
+          if (b == null) m.bahan.put("", b = new Bahan());
+          // bidang banyak sisi dipecah jadi segitiga
+          for (int i = 2; i < k.length - 1; i++) {
+            if (++m.segitiga > 300000) throw new java.io.IOException("Model terlalu besar (lebih dari 300 ribu segitiga)");
+            String[][] c = {k[1].split("/"), k[i].split("/"), k[i + 1].split("/")};
+            int[] p = new int[3];
+            for (int j = 0; j < 3; j++) p[j] = indeks(c[j][0], v.n / 3) * 3;
+            float ux = v.a[p[1]] - v.a[p[0]], uy = v.a[p[1] + 1] - v.a[p[0] + 1], uz = v.a[p[1] + 2] - v.a[p[0] + 2];
+            float wx = v.a[p[2]] - v.a[p[0]], wy = v.a[p[2] + 1] - v.a[p[0] + 1], wz = v.a[p[2] + 2] - v.a[p[0] + 2];
+            float nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+            for (int j = 0; j < 3; j++) {
+              for (int a = 0; a < 3; a++) b.isi(v.a[p[j] + a]);
+              if (c[j].length > 2 && !c[j][2].isEmpty()) {
+                int q = indeks(c[j][2], vn.n / 3) * 3;
+                for (int a = 0; a < 3; a++) b.isi(vn.a[q + a]);
+              } else {
+                b.isi(nx);
+                b.isi(ny);
+                b.isi(nz);
+              }
+              if (c[j].length > 1 && !c[j][1].isEmpty()) {
+                int q = indeks(c[j][1], t.n / 2) * 2;
+                b.isi(t.a[q]);
+                b.isi(1 - t.a[q + 1]);
+              } else {
+                b.isi(0);
+                b.isi(0);
+              }
+            }
+          }
+        }
+      }
+    }
+    if (m.segitiga == 0) throw new java.io.IOException("Tidak ada bidang di file ini");
+    return m;
+  }
+
+  // glTF biner: VRM juga format ini
+  static Model bacaGlb(java.io.File f) throws Exception {
+    if (f.length() > 80L * 1024 * 1024) throw new java.io.IOException("File terlalu besar (lebih dari 80 MB)");
+    byte[] isi = new byte[(int) f.length()];
+    try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.FileInputStream(f))) {
+      in.readFully(isi);
+    }
+    java.nio.ByteBuffer d = java.nio.ByteBuffer.wrap(isi).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+    if (isi.length < 20 || d.getInt(0) != 0x46546C67) throw new java.io.IOException("Bukan file GLB/VRM");
+    int pj = d.getInt(12);
+    org.json.JSONObject j = new org.json.JSONObject(new String(isi, 20, pj, "UTF-8"));
+    Glb g = new Glb();
+    g.d = d;
+    g.bin = 20 + pj + 8;
+    g.accessors = j.getJSONArray("accessors");
+    g.views = j.getJSONArray("bufferViews");
+    g.nodes = j.getJSONArray("nodes");
+    g.meshes = j.getJSONArray("meshes");
+    g.materials = j.optJSONArray("materials");
+    g.textures = j.optJSONArray("textures");
+    g.images = j.optJSONArray("images");
+    g.isi = isi;
+    g.m.glb = true;
+    // VRM 0.x menghadap ke belakang, jadi diputar 180 derajat
+    org.json.JSONObject x = j.optJSONObject("extensions");
+    g.balik = x != null && x.has("VRM") ? -1 : 1;
+    float[] satu = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    org.json.JSONArray akar = j.getJSONArray("scenes").getJSONObject(j.optInt("scene", 0)).getJSONArray("nodes");
+    for (int i = 0; i < akar.length(); i++) g.node(akar.getInt(i), satu, 0);
+    if (g.m.segitiga == 0) throw new java.io.IOException("Tidak ada bidang di file ini");
+    return g.m;
+  }
+
+  static final class Glb {
+    java.nio.ByteBuffer d;
+    byte[] isi;
+    int bin, balik;
+    org.json.JSONArray accessors, views, nodes, meshes, materials, textures, images;
+    final Model m = new Model();
+    final java.util.HashMap<Integer, byte[]> gambar = new java.util.HashMap<>();
+
+    void node(int nomor, float[] induk, int dalam) throws Exception {
+      if (dalam > 100) throw new java.io.IOException("Susunan node rusak");
+      org.json.JSONObject n = nodes.getJSONObject(nomor);
+      float[] lokal = matriks(n), dunia = new float[16];
+      for (int k = 0; k < 4; k++)
+        for (int b = 0; b < 4; b++)
+          for (int i = 0; i < 4; i++) dunia[k * 4 + b] += induk[i * 4 + b] * lokal[k * 4 + i];
+      if (n.has("mesh")) {
+        org.json.JSONArray p = meshes.getJSONObject(n.getInt("mesh")).getJSONArray("primitives");
+        // mesh bertulang sudah dalam pose awal, transform node tidak dipakai
+        for (int i = 0; i < p.length(); i++) bidang(p.getJSONObject(i), n.has("skin") ? null : dunia);
+      }
+      org.json.JSONArray anak = n.optJSONArray("children");
+      if (anak != null)
+        for (int i = 0; i < anak.length(); i++) node(anak.getInt(i), dunia, dalam + 1);
+    }
+
+    static float angka(org.json.JSONArray a, int i, float awal) {
+      return a == null ? awal : (float) a.optDouble(i, awal);
+    }
+
+    static float[] matriks(org.json.JSONObject n) {
+      float[] r = new float[16];
+      org.json.JSONArray a = n.optJSONArray("matrix");
+      if (a != null) {
+        for (int i = 0; i < 16; i++) r[i] = angka(a, i, 0);
+        return r;
+      }
+      org.json.JSONArray t = n.optJSONArray("translation"), q = n.optJSONArray("rotation"), s = n.optJSONArray("scale");
+      float x = angka(q, 0, 0), y = angka(q, 1, 0), z = angka(q, 2, 0), w = angka(q, 3, 1);
+      float sx = angka(s, 0, 1), sy = angka(s, 1, 1), sz = angka(s, 2, 1);
+      r[0] = (1 - 2 * (y * y + z * z)) * sx;
+      r[1] = 2 * (x * y + z * w) * sx;
+      r[2] = 2 * (x * z - y * w) * sx;
+      r[4] = 2 * (x * y - z * w) * sy;
+      r[5] = (1 - 2 * (x * x + z * z)) * sy;
+      r[6] = 2 * (y * z + x * w) * sy;
+      r[8] = 2 * (x * z + y * w) * sz;
+      r[9] = 2 * (y * z - x * w) * sz;
+      r[10] = (1 - 2 * (x * x + y * y)) * sz;
+      r[12] = angka(t, 0, 0);
+      r[13] = angka(t, 1, 0);
+      r[14] = angka(t, 2, 0);
+      r[15] = 1;
+      return r;
+    }
+
+    // isi accessor sebagai deretan angka
+    float[] ambil(int nomor) throws Exception {
+      org.json.JSONObject a = accessors.getJSONObject(nomor);
+      String jenis = a.getString("type");
+      int lebar = jenis.equals("SCALAR") ? 1 : jenis.equals("VEC2") ? 2 : jenis.equals("VEC3") ? 3 : 4;
+      int tipe = a.getInt("componentType"), jumlah = a.getInt("count");
+      int ukuran = tipe == 5126 || tipe == 5125 ? 4 : tipe == 5123 || tipe == 5122 ? 2 : 1;
+      if (!a.has("bufferView")) throw new java.io.IOException("Data model terkompresi/sparse, belum didukung");
+      org.json.JSONObject v = views.getJSONObject(a.getInt("bufferView"));
+      int mulai = bin + v.optInt("byteOffset", 0) + a.optInt("byteOffset", 0);
+      int langkah = v.optInt("byteStride", lebar * ukuran);
+      float[] r = new float[jumlah * lebar];
+      for (int i = 0; i < jumlah; i++)
+        for (int k = 0; k < lebar; k++) {
+          int p = mulai + i * langkah + k * ukuran;
+          float x;
+          if (tipe == 5126) x = d.getFloat(p);
+          else if (tipe == 5125) x = d.getInt(p);
+          else if (tipe == 5123) x = d.getShort(p) & 0xffff;
+          else if (tipe == 5121) x = d.get(p) & 0xff;
+          else throw new java.io.IOException("Tipe data model belum didukung");
+          if (a.optBoolean("normalized")) x /= tipe == 5123 ? 65535f : 255f;
+          r[i * lebar + k] = x;
+        }
+      return r;
+    }
+
+    Bahan bahan(int nomor) throws Exception {
+      String kunci = "m" + nomor;
+      Bahan b = m.bahan.get(kunci);
+      if (b != null) return b;
+      m.bahan.put(kunci, b = new Bahan());
+      b.batas = 0;
+      if (nomor < 0 || materials == null) return b;
+      org.json.JSONObject mat = materials.getJSONObject(nomor);
+      String mode = mat.optString("alphaMode", "OPAQUE");
+      if (mode.equals("MASK")) b.batas = (float) mat.optDouble("alphaCutoff", 0.5);
+      if (mode.equals("BLEND")) {
+        b.tembus = true;
+        b.batas = 0.02f;
+      }
+      org.json.JSONObject pbr = mat.optJSONObject("pbrMetallicRoughness");
+      if (pbr == null) return b;
+      org.json.JSONArray c = pbr.optJSONArray("baseColorFactor");
+      b.r = angka(c, 0, 1);
+      b.g = angka(c, 1, 1);
+      b.b = angka(c, 2, 1);
+      org.json.JSONObject t = pbr.optJSONObject("baseColorTexture");
+      if (t == null) return b;
+      int sumber = textures.getJSONObject(t.getInt("index")).optInt("source", -1);
+      if (sumber < 0) return b;
+      byte[] g = gambar.get(sumber);
+      org.json.JSONObject im = images.getJSONObject(sumber);
+      if (g == null && im.has("bufferView")) {
+        org.json.JSONObject v = views.getJSONObject(im.getInt("bufferView"));
+        int mulai = bin + v.optInt("byteOffset", 0);
+        g = java.util.Arrays.copyOfRange(isi, mulai, mulai + v.getInt("byteLength"));
+        gambar.put(sumber, g);
+      }
+      b.isiGambar = g;
+      return b;
+    }
+
+    void bidang(org.json.JSONObject p, float[] w) throws Exception {
+      if (p.optInt("mode", 4) != 4) return;
+      org.json.JSONObject at = p.getJSONObject("attributes");
+      float[] pos = ambil(at.getInt("POSITION"));
+      float[] uv = at.has("TEXCOORD_0") ? ambil(at.getInt("TEXCOORD_0")) : null;
+      float[] idx = p.has("indices") ? ambil(p.getInt("indices")) : null;
+      Bahan b = bahan(p.optInt("material", -1));
+      int jumlah = idx == null ? pos.length / 3 : idx.length;
+      float[][] t = new float[3][3];
+      for (int i = 0; i + 2 < jumlah; i += 3) {
+        if (++m.segitiga > 300000) throw new java.io.IOException("Model terlalu besar (lebih dari 300 ribu segitiga)");
+        int[] n = new int[3];
+        for (int j = 0; j < 3; j++) {
+          n[j] = idx == null ? i + j : (int) idx[i + j];
+          float x = pos[n[j] * 3], y = pos[n[j] * 3 + 1], z = pos[n[j] * 3 + 2];
+          if (w != null) {
+            float a = w[0] * x + w[4] * y + w[8] * z + w[12];
+            float c = w[1] * x + w[5] * y + w[9] * z + w[13];
+            z = w[2] * x + w[6] * y + w[10] * z + w[14];
+            x = a;
+            y = c;
+          }
+          t[j][0] = x * balik;
+          t[j][1] = y;
+          t[j][2] = z * balik;
+        }
+        float ux = t[1][0] - t[0][0], uy = t[1][1] - t[0][1], uz = t[1][2] - t[0][2];
+        float vx = t[2][0] - t[0][0], vy = t[2][1] - t[0][1], vz = t[2][2] - t[0][2];
+        float nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        for (int j = 0; j < 3; j++) {
+          for (int a = 0; a < 3; a++) {
+            b.isi(t[j][a]);
+            m.min[a] = Math.min(m.min[a], t[j][a]);
+            m.max[a] = Math.max(m.max[a], t[j][a]);
+          }
+          b.isi(nx);
+          b.isi(ny);
+          b.isi(nz);
+          b.isi(uv == null ? 0 : uv[n[j] * 2]);
+          b.isi(uv == null ? 0 : uv[n[j] * 2 + 1]);
+        }
+      }
+    }
+  }
+
+  private final Model model;
+  private volatile float putarY = 20, putarX = 10, jarak = 3.2f;
+  private float aspek = 1;
+  private int aPos, aNor, aUv, uMvp, uModel, uWarna, uPakai, uBatas, uTerang;
+
+  private ObjView(Model m) {
+    model = m;
+  }
+
+  static void tampil(final android.app.Activity act, final java.io.File f) {
+    android.widget.Toast.makeText(act, "Memuat model...", android.widget.Toast.LENGTH_SHORT).show();
+    new Thread(() -> {
+      try {
+        final Model m = f.getName().toLowerCase().endsWith(".obj") ? baca(f) : bacaGlb(f);
+        act.runOnUiThread(() -> buka(act, f.getName(), m));
+      } catch (Throwable e) {
+        act.runOnUiThread(() -> android.widget.Toast.makeText(act, "Gagal: " + e.getMessage(),
+            android.widget.Toast.LENGTH_LONG).show());
+      }
+    }).start();
+  }
+
+  private static void buka(android.app.Activity act, String nama, Model m) {
+    if (act.isFinishing()) return;
+    android.app.Dialog d = new android.app.Dialog(act, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+    final ObjView r = new ObjView(m);
+    final android.opengl.GLSurfaceView g = new android.opengl.GLSurfaceView(act);
+    g.setEGLContextClientVersion(2);
+    g.setRenderer(r);
+    g.setRenderMode(android.opengl.GLSurfaceView.RENDERMODE_WHEN_DIRTY);
+    final float[] lalu = new float[3];
+    // satu jari memutar, dua jari zoom
+    g.setOnTouchListener((w, e) -> {
+      int aksi = e.getActionMasked();
+      if (e.getPointerCount() > 1) {
+        float s = (float) Math.hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1));
+        if (aksi == android.view.MotionEvent.ACTION_MOVE && lalu[2] > 0 && s > 0)
+          r.jarak = Math.max(1.2f, Math.min(12, r.jarak * lalu[2] / s));
+        lalu[2] = s;
+      } else {
+        if (aksi == android.view.MotionEvent.ACTION_MOVE && lalu[2] == 0) {
+          r.putarY += (e.getX() - lalu[0]) * 0.4f;
+          r.putarX = Math.max(-85, Math.min(85, r.putarX + (e.getY() - lalu[1]) * 0.4f));
+        }
+        if (aksi == android.view.MotionEvent.ACTION_DOWN) lalu[2] = 0;
+        lalu[0] = e.getX();
+        lalu[1] = e.getY();
+      }
+      g.requestRender();
+      return true;
+    });
+    android.widget.FrameLayout isi = new android.widget.FrameLayout(act);
+    isi.addView(g);
+    android.widget.TextView t = new android.widget.TextView(act);
+    t.setText(nama + "  |  " + m.segitiga + " segitiga");
+    t.setTextColor(0xffffffff);
+    t.setPadding(24, 24, 24, 24);
+    isi.addView(t, new android.widget.FrameLayout.LayoutParams(-2, -2));
+    d.setContentView(isi);
+    d.setOnDismissListener(x -> g.onPause());
+    d.show();
+  }
+
+  private static int shader(int jenis, String isi) {
+    int s = android.opengl.GLES20.glCreateShader(jenis);
+    android.opengl.GLES20.glShaderSource(s, isi);
+    android.opengl.GLES20.glCompileShader(s);
+    return s;
+  }
+
+  public void onSurfaceCreated(javax.microedition.khronos.opengles.GL10 gl, javax.microedition.khronos.egl.EGLConfig c) {
+    int p = android.opengl.GLES20.glCreateProgram();
+    android.opengl.GLES20.glAttachShader(p, shader(android.opengl.GLES20.GL_VERTEX_SHADER,
+        "uniform mat4 uMvp; uniform mat4 uModel; attribute vec3 aPos; attribute vec3 aNor; attribute vec2 aUv;"
+        + "varying vec3 vN; varying vec2 vUv; void main(){ vN = (uModel * vec4(aNor, 0.0)).xyz; vUv = aUv;"
+        + "gl_Position = uMvp * vec4(aPos, 1.0); }"));
+    android.opengl.GLES20.glAttachShader(p, shader(android.opengl.GLES20.GL_FRAGMENT_SHADER,
+        "precision mediump float; uniform sampler2D uTex; uniform vec3 uWarna; uniform float uPakai; uniform float uBatas; uniform float uTerang;"
+        + "varying vec3 vN; varying vec2 vUv; void main(){ vec4 t = vec4(uWarna, 1.0);"
+        + "if (uPakai > 0.5) t *= texture2D(uTex, vUv); if (t.a < uBatas) discard;"
+        + "float d = abs(dot(normalize(vN), normalize(vec3(0.35, 0.6, 0.72))));"
+        + "gl_FragColor = vec4(t.rgb * mix(0.45 + 0.6 * d, 0.8 + 0.22 * d, uTerang), t.a); }"));
+    android.opengl.GLES20.glLinkProgram(p);
+    android.opengl.GLES20.glUseProgram(p);
+    aPos = android.opengl.GLES20.glGetAttribLocation(p, "aPos");
+    aNor = android.opengl.GLES20.glGetAttribLocation(p, "aNor");
+    aUv = android.opengl.GLES20.glGetAttribLocation(p, "aUv");
+    uMvp = android.opengl.GLES20.glGetUniformLocation(p, "uMvp");
+    uModel = android.opengl.GLES20.glGetUniformLocation(p, "uModel");
+    uWarna = android.opengl.GLES20.glGetUniformLocation(p, "uWarna");
+    uPakai = android.opengl.GLES20.glGetUniformLocation(p, "uPakai");
+    uBatas = android.opengl.GLES20.glGetUniformLocation(p, "uBatas");
+    uTerang = android.opengl.GLES20.glGetUniformLocation(p, "uTerang");
+    java.util.HashMap<byte[], Integer> sudah = new java.util.HashMap<>();
+    for (Bahan b : model.bahan.values()) {
+      b.buf = java.nio.ByteBuffer.allocateDirect(b.n * 4).order(java.nio.ByteOrder.nativeOrder()).asFloatBuffer();
+      b.buf.put(b.data, 0, b.n);
+      if (b.gambar != null) b.tex = tekstur(b.gambar);
+      else if (b.isiGambar != null) {
+        // gambar yang sama dipakai banyak bahan, cukup diunggah sekali
+        Integer id = sudah.get(b.isiGambar);
+        if (id == null) sudah.put(b.isiGambar, id = teksturIsi(b.isiGambar));
+        b.tex = id;
+      } else b.tex = 0;
+    }
+    android.opengl.GLES20.glClearColor(0.12f, 0.13f, 0.16f, 1);
+    android.opengl.GLES20.glEnable(android.opengl.GLES20.GL_DEPTH_TEST);
+  }
+
+  private static int teksturIsi(byte[] isi) {
+    android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+    o.inJustDecodeBounds = true;
+    android.graphics.BitmapFactory.decodeByteArray(isi, 0, isi.length, o);
+    int besar = Math.max(o.outWidth, o.outHeight);
+    o.inSampleSize = 1;
+    while (besar / o.inSampleSize > 1024) o.inSampleSize *= 2;
+    o.inJustDecodeBounds = false;
+    o.inPremultiplied = false;
+    android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeByteArray(isi, 0, isi.length, o);
+    if (b == null) return 0;
+    int w = b.getWidth(), h = b.getHeight();
+    // ukuran bukan kelipatan 2 tidak boleh diulang di GLES 2
+    int ulang = (w & (w - 1)) == 0 && (h & (h - 1)) == 0
+        ? android.opengl.GLES20.GL_REPEAT : android.opengl.GLES20.GL_CLAMP_TO_EDGE;
+    int[] id = new int[1];
+    android.opengl.GLES20.glGenTextures(1, id, 0);
+    android.opengl.GLES20.glBindTexture(android.opengl.GLES20.GL_TEXTURE_2D, id[0]);
+    android.opengl.GLES20.glTexParameteri(android.opengl.GLES20.GL_TEXTURE_2D,
+        android.opengl.GLES20.GL_TEXTURE_MIN_FILTER, android.opengl.GLES20.GL_LINEAR);
+    android.opengl.GLES20.glTexParameteri(android.opengl.GLES20.GL_TEXTURE_2D,
+        android.opengl.GLES20.GL_TEXTURE_WRAP_S, ulang);
+    android.opengl.GLES20.glTexParameteri(android.opengl.GLES20.GL_TEXTURE_2D,
+        android.opengl.GLES20.GL_TEXTURE_WRAP_T, ulang);
+    android.opengl.GLUtils.texImage2D(android.opengl.GLES20.GL_TEXTURE_2D, 0, b, 0);
+    b.recycle();
+    return id[0];
+  }
+
+  private static int tekstur(String path) {
+    android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+    o.inJustDecodeBounds = true;
+    android.graphics.BitmapFactory.decodeFile(path, o);
+    int besar = Math.max(o.outWidth, o.outHeight);
+    o.inSampleSize = 1;
+    while (besar / o.inSampleSize > 1024) o.inSampleSize *= 2;
+    o.inJustDecodeBounds = false;
+    android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeFile(path, o);
+    if (b == null) return 0;
+    int w = Integer.highestOneBit(b.getWidth()), h = Integer.highestOneBit(b.getHeight());
+    b = android.graphics.Bitmap.createScaledBitmap(b, w, h, true);
+    int[] id = new int[1];
+    android.opengl.GLES20.glGenTextures(1, id, 0);
+    android.opengl.GLES20.glBindTexture(android.opengl.GLES20.GL_TEXTURE_2D, id[0]);
+    android.opengl.GLES20.glTexParameteri(android.opengl.GLES20.GL_TEXTURE_2D,
+        android.opengl.GLES20.GL_TEXTURE_MIN_FILTER, android.opengl.GLES20.GL_LINEAR);
+    android.opengl.GLUtils.texImage2D(android.opengl.GLES20.GL_TEXTURE_2D, 0, b, 0);
+    b.recycle();
+    return id[0];
+  }
+
+  public void onSurfaceChanged(javax.microedition.khronos.opengles.GL10 gl, int w, int h) {
+    android.opengl.GLES20.glViewport(0, 0, w, h);
+    aspek = (float) w / Math.max(1, h);
+  }
+
+  public void onDrawFrame(javax.microedition.khronos.opengles.GL10 gl) {
+    android.opengl.GLES20.glClear(android.opengl.GLES20.GL_COLOR_BUFFER_BIT | android.opengl.GLES20.GL_DEPTH_BUFFER_BIT);
+    float[] proj = new float[16], mdl = new float[16], vm = new float[16], mvp = new float[16];
+    android.opengl.Matrix.perspectiveM(proj, 0, aspek < 1 ? 55 : 40, aspek, 0.1f, 50);
+    float besar = 0;
+    for (int i = 0; i < 3; i++) besar = Math.max(besar, model.max[i] - model.min[i]);
+    float sk = 2 / Math.max(besar, 1e-6f);
+    android.opengl.Matrix.setIdentityM(mdl, 0);
+    android.opengl.Matrix.rotateM(mdl, 0, putarX, 1, 0, 0);
+    android.opengl.Matrix.rotateM(mdl, 0, putarY, 0, 1, 0);
+    android.opengl.Matrix.scaleM(mdl, 0, sk, sk, sk);
+    android.opengl.Matrix.translateM(mdl, 0, -(model.min[0] + model.max[0]) / 2,
+        -(model.min[1] + model.max[1]) / 2, -(model.min[2] + model.max[2]) / 2);
+    System.arraycopy(mdl, 0, vm, 0, 16);
+    vm[14] -= jarak;
+    android.opengl.Matrix.multiplyMM(mvp, 0, proj, 0, vm, 0);
+    android.opengl.GLES20.glUniformMatrix4fv(uMvp, 1, false, mvp, 0);
+    android.opengl.GLES20.glUniformMatrix4fv(uModel, 1, false, mdl, 0);
+    android.opengl.GLES20.glUniform1f(uTerang, model.glb ? 1 : 0);
+    gambarBahan(false);
+    // bagian tembus pandang (alis, kilau mata) digambar belakangan
+    android.opengl.GLES20.glEnable(android.opengl.GLES20.GL_BLEND);
+    android.opengl.GLES20.glBlendFunc(android.opengl.GLES20.GL_SRC_ALPHA, android.opengl.GLES20.GL_ONE_MINUS_SRC_ALPHA);
+    android.opengl.GLES20.glDepthFunc(android.opengl.GLES20.GL_LEQUAL);
+    android.opengl.GLES20.glDepthMask(false);
+    gambarBahan(true);
+    android.opengl.GLES20.glDepthMask(true);
+    android.opengl.GLES20.glDisable(android.opengl.GLES20.GL_BLEND);
+  }
+
+  private void gambarBahan(boolean tembus) {
+    for (Bahan b : model.bahan.values()) {
+      if (b.n == 0 || b.tembus != tembus) continue;
+      boolean polos = !model.glb && b.tex != 0;
+      android.opengl.GLES20.glUniform3f(uWarna, polos ? 1 : b.r, polos ? 1 : b.g, polos ? 1 : b.b);
+      android.opengl.GLES20.glUniform1f(uBatas, b.batas);
+      android.opengl.GLES20.glUniform1f(uPakai, b.tex != 0 ? 1 : 0);
+      android.opengl.GLES20.glBindTexture(android.opengl.GLES20.GL_TEXTURE_2D, b.tex);
+      int[] lok = {aPos, aNor, aUv}, mulai = {0, 3, 6}, lebar = {3, 3, 2};
+      for (int i = 0; i < 3; i++) {
+        b.buf.position(mulai[i]);
+        android.opengl.GLES20.glEnableVertexAttribArray(lok[i]);
+        android.opengl.GLES20.glVertexAttribPointer(lok[i], lebar[i], android.opengl.GLES20.GL_FLOAT, false, 32, b.buf);
+      }
+      android.opengl.GLES20.glDrawArrays(android.opengl.GLES20.GL_TRIANGLES, 0, b.n / 8);
     }
   }
 }

@@ -12,6 +12,7 @@
 </intent-filter>
 </activity>
 <service android:name=".TermService" android:exported="false"/>
+<service android:name=".AdbService" android:exported="false"/>
   <activity android:name="editor.app.Game" android:process=":game"
         android:screenOrientation="landscape"
         android:configChanges="orientation|screenSize|keyboardHidden"
