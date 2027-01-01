@@ -14,6 +14,15 @@ Architecture: all
 Maintainer: zxnef72-boop <zxnef72-boop@users.noreply.github.com>
 Description: Paket contoh dari repo ApkEditor
 Filename: ./halo-nef_1.0_all.deb
-Size: 784
-SHA256: 2bb663653860065b2e130e001469712ec103c3cf1e488f81d2fdc03330a727c0
+Size: 780
+SHA256: fa10c1beec8e061e91f2c635adfb213697af65167debece2acfcff2519a34b5d
+
+Package: salam-nef
+Version: 1.0
+Architecture: all
+Maintainer: zxnef72-boop <zxnef72-boop@users.noreply.github.com>
+Description: Paket salam
+Filename: ./salam-nef_1.0_all.deb
+Size: 756
+SHA256: 62c2e395e465b7b5138d6ebb472f2e76fa28ee1693d193135c1fb80cacecbd12
 
