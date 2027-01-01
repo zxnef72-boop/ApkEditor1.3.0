@@ -1347,6 +1347,12 @@ int main(int argc, char **argv) {
                     CATAT("%d accept diulang sebagai accept4\n", w);
                 } else {
                 int sukses = ganti_identitas(p->terakhir) || ganti_pemilik(p->terakhir);
+                /* sshd mengurung proses login di /run/sshd: anggap berhasil, hanya jalur itu */
+                if (p->terakhir == SYS_chroot) {
+                    char kurung[64];
+                    baca_teks(w, p->a[0], kurung, sizeof kurung);
+                    if (!strcmp(kurung, "/run/sshd")) sukses = 1;
+                }
                 CATAT("%d seccomp menolak %ld, dijawab %s\n", w, p->terakhir,
                         sukses ? "berhasil" : "ENOSYS");
                 /* kalau stop keluar belum lewat, identitas diatur di sini */
