@@ -18,6 +18,14 @@
 #include <sys/socket.h>
 #include <linux/netlink.h>
 #include <limits.h>
+#include <sys/prctl.h>
+#include <linux/audit.h>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
+#include <stddef.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <sys/xattr.h>
 
 static int catat; /* 1 kalau NEFROOT_LOG=1 */
 #define CATAT(...) do { if (catat) fprintf(stderr, __VA_ARGS__); } while (0)
@@ -75,8 +83,33 @@ static void baca_teks(pid_t pid, unsigned long alamat, char *buf, size_t maks) {
     buf[i] = 0;
 }
 
-struct proses { pid_t pid; int masuk, baru; long terakhir; int diganti; unsigned long asli, asli2; int nm, idx[2]; unsigned long simpan[2]; unsigned long a[5]; };
+/* identitas palsu tiap proses; semua nol berarti root dengan satu grup */
+#define MAKS_GRUP 32
+struct identitas { unsigned int u[3], g[3], grup[MAKS_GRUP]; int jumlah; };
+
+struct proses { pid_t pid; int masuk, baru; long terakhir; int diganti; unsigned long asli, asli2; int nm, idx[2]; unsigned long simpan[2]; unsigned long a[5]; struct identitas id; long jawab; char exe[512], exe_baru[512]; };
 static struct proses tabel[256];
+
+/* proses atau thread baru mewarisi identitas induknya */
+static void warisi(struct proses *anak) {
+    char jalur[64], baris[256];
+    int tgid = 0, ppid = 0;
+    snprintf(jalur, sizeof jalur, "/proc/%d/status", anak->pid);
+    FILE *f = fopen(jalur, "r");
+    if (!f) return;
+    while (fgets(baris, sizeof baris, f)) {
+        sscanf(baris, "Tgid: %d", &tgid);
+        sscanf(baris, "PPid: %d", &ppid);
+    }
+    fclose(f);
+    int induk = tgid && tgid != anak->pid ? tgid : ppid;
+    for (int i = 0; i < 256; i++)
+        if (induk && tabel[i].pid == induk) {
+            anak->id = tabel[i].id;
+            memcpy(anak->exe, tabel[i].exe, sizeof anak->exe);
+            return;
+        }
+}
 
 static struct proses *cari(pid_t pid) {
     struct proses *kosong = NULL;
@@ -84,8 +117,48 @@ static struct proses *cari(pid_t pid) {
         if (tabel[i].pid == pid) return &tabel[i];
         if (!tabel[i].pid && !kosong) kosong = &tabel[i];
     }
-    if (kosong) *kosong = (struct proses) {pid, 1, 1, -1};
+    if (kosong) {
+        *kosong = (struct proses) {pid, 1, 1, -1};
+        kosong->id.jumlah = 1;
+        warisi(kosong);
+    }
     return kosong;
+}
+
+/* kalau jalurnya /proc/.../exe milik proses yang lewat loader, beri jalur program aslinya */
+static const char *exe_milik(struct proses *p, const char *jalur) {
+    int pid, ujung = 0;
+    if (!strcmp(jalur, "/proc/self/exe") || !strcmp(jalur, "/proc/thread-self/exe"))
+        return p->exe[0] ? p->exe : NULL;
+    if (sscanf(jalur, "/proc/%d/exe%n", &pid, &ujung) == 1 && ujung && !jalur[ujung])
+        for (int i = 0; i < 256; i++)
+            if (tabel[i].pid == pid) return tabel[i].exe[0] ? tabel[i].exe : NULL;
+    return NULL;
+}
+
+/* setelah readlinkat: ganti jalur loader dengan jalur program */
+static void betulkan_exe(pid_t pid, struct proses *p, Regs *r, struct iovec *io) {
+    if ((long) HASIL(*r) < 0) return;
+    char jalur[512];
+    baca_teks(pid, p->a[1], jalur, sizeof jalur);
+    const char *exe = exe_milik(p, jalur);
+    if (!exe) return;
+    size_t n = strlen(exe);
+    if (n > p->a[3]) n = p->a[3];
+    for (size_t i = 0; i < n; i += sizeof(long)) {
+        void *alamat = (void *) (p->a[2] + i);
+        size_t sisa = n - i < sizeof(long) ? n - i : sizeof(long);
+        long kata = 0;
+        if (sisa < sizeof(long)) {
+            errno = 0;
+            kata = ptrace(PTRACE_PEEKDATA, pid, alamat, NULL);
+            if (errno) return;
+        }
+        memcpy(&kata, exe + i, sisa);
+        if (ptrace(PTRACE_POKEDATA, pid, alamat, (void *) kata) < 0) return;
+    }
+    HASIL(*r) = n;
+    ptrace(PTRACE_SETREGSET, pid, (void *) NT_PRSTATUS, io);
 }
 
 /* syscall yang jalurnya ada di argumen pertama */
@@ -108,6 +181,71 @@ static int sistem(const char *j) {
     return di_bawah(j, "/dev") || di_bawah(j, "/proc") || di_bawah(j, "/sys") || penyimpanan(j);
 }
 
+/* folder HP yang disambungkan ke dalam rootfs lewat NEFROOT_BIND */
+#define MAKS_IKAT 16
+struct ikat { char hp[PATH_MAX], tamu[256]; };
+static struct ikat ikatan[MAKS_IKAT];
+static int jumlah_ikat;
+
+static int titik_ikat(const char *tamu) {
+    for (int i = 0; i < jumlah_ikat; i++)
+        if (!strcmp(ikatan[i].tamu, tamu)) return 1;
+    return 0;
+}
+
+/* sambungan yang memuat jalur ini; yang paling dalam menang */
+static const struct ikat *cari_ikat(const char *jalur, int sisi_hp) {
+    const struct ikat *pilih = NULL;
+    size_t panjang = 0;
+    for (int i = 0; i < jumlah_ikat; i++) {
+        const char *a = sisi_hp ? ikatan[i].hp : ikatan[i].tamu;
+        if (di_bawah(jalur, a) && strlen(a) > panjang) {
+            pilih = &ikatan[i];
+            panjang = strlen(a);
+        }
+    }
+    return pilih;
+}
+
+/* jalur di dalam Debian menjadi jalur asli di HP */
+static int ke_hp(const char *akar, const char *tamu, char *keluar, size_t maks) {
+    const struct ikat *k = cari_ikat(tamu, 0);
+    int n = k ? snprintf(keluar, maks, "%s%s", k->hp, tamu + strlen(k->tamu))
+              : snprintf(keluar, maks, "%s%s", sistem(tamu) ? "" : akar, tamu);
+    return n < 0 || (size_t) n >= maks ? -1 : 0;
+}
+
+static int baca_ikatan(const char *akar) {
+    const char *isi = getenv("NEFROOT_BIND");
+    if (!isi || !*isi || !akar) return 0;
+    char *salinan = strdup(isi), *lanjut = NULL;
+    if (!salinan) return -1;
+    for (char *s = strtok_r(salinan, ",", &lanjut); s; s = strtok_r(NULL, ",", &lanjut)) {
+        char *tamu = strchr(s, ':');
+        if (tamu) *tamu++ = 0;
+        else tamu = s;
+        size_t n = strlen(tamu);
+        while (n > 1 && tamu[n - 1] == '/') n--;
+        struct ikat *k = &ikatan[jumlah_ikat];
+        if (jumlah_ikat >= MAKS_IKAT || tamu[0] != '/' || n < 2 || n >= sizeof k->tamu) {
+            fprintf(stderr, "NEFROOT_BIND: isian salah: %s\n", s);
+            return -1;
+        }
+        memcpy(k->tamu, tamu, n);
+        k->tamu[n] = 0;
+        if (!realpath(s, k->hp)) {
+            fprintf(stderr, "NEFROOT_BIND: %s: %s\n", s, strerror(errno));
+            return -1;
+        }
+        char titik[PATH_MAX + 256];
+        snprintf(titik, sizeof titik, "%s%s", akar, k->tamu);
+        mkdir(titik, 0755); /* supaya kelihatan saat ls */
+        jumlah_ikat++;
+    }
+    free(salinan);
+    return 0;
+}
+
 /* urai symlink per komponen di dalam rootfs; hasil berupa jalur tamu di tamu[512] */
 static int urai(pid_t pid, const char *akar, int dirfd, const char *jalur, int ikuti,
                 char *tamu, int *lompat) {
@@ -123,8 +261,12 @@ static int urai(pid_t pid, const char *akar, int dirfd, const char *jalur, int i
         ssize_t d = readlink(tautan, dasar, sizeof dasar - 1);
         if (d < 0 || !realpath(akar, nyata)) return -1;
         dasar[d] = 0;
-        if (!di_bawah(dasar, nyata)) return sistem(dasar) ? -1 : -3;
-        n = snprintf(sisa, sizeof sisa, "%s/%s", dasar + strlen(nyata), jalur);
+        const struct ikat *k = cari_ikat(dasar, 1);
+        if (k)
+            n = snprintf(sisa, sizeof sisa, "%s%s/%s", k->tamu, dasar + strlen(k->hp), jalur);
+        else if (di_bawah(dasar, nyata))
+            n = snprintf(sisa, sizeof sisa, "%s/%s", dasar + strlen(nyata), jalur);
+        else return sistem(dasar) ? -1 : -3;
     }
     if (n < 0 || (size_t) n >= sizeof sisa) return -1;
 
@@ -137,6 +279,7 @@ static int urai(pid_t pid, const char *akar, int dirfd, const char *jalur, int i
         if (!sistem(hasil) || penyimpanan(hasil)) {
             if (p == 1 && s[0] == '.') { s = lanjut; continue; }
             if (p == 2 && s[0] == '.' && s[1] == '.') {
+                if (titik_ikat(hasil)) *lompat = 1;
                 char *g = strrchr(hasil, '/');
                 if (g) *g = 0;
                 else *lompat = 1;
@@ -146,8 +289,9 @@ static int urai(pid_t pid, const char *akar, int dirfd, const char *jalur, int i
         }
         n = snprintf(calon, sizeof calon, "%s/%.*s", hasil, (int) p, s);
         if (n < 0 || (size_t) n >= sizeof calon) return -1;
-        if (!sistem(calon) && (*lanjut || ikuti)) {
-            snprintf(hp, sizeof hp, "%s%s", akar, calon);
+        if (titik_ikat(calon)) *lompat = 1;
+        if ((!sistem(calon) || cari_ikat(calon, 0)) && (*lanjut || ikuti) &&
+            ke_hp(akar, calon, hp, sizeof hp) == 0) {
             ssize_t m = readlink(hp, t, sizeof t - 1);
             if (m >= 0) {
                 t[m] = 0;
@@ -197,9 +341,8 @@ static int terjemah(pid_t pid, const char *akar, int dirfd, const char *jalur, i
     if (h == -3) return -1;
     if (h != 0) return mutlak && !sistem(jalur) ? -1 : 0;
     if (!mutlak && !lompat) return 0;
-    if (mutlak && sistem(tamu) && !strcmp(tamu, jalur)) return 0;
-    int n = snprintf(keluar, maks, "%s%s", sistem(tamu) ? "" : akar, tamu);
-    return n < 0 || (size_t) n >= maks ? -1 : 1;
+    if (mutlak && sistem(tamu) && !cari_ikat(tamu, 0) && !strcmp(tamu, jalur)) return 0;
+    return ke_hp(akar, tamu, keluar, maks) ? -1 : 1;
 }
 
 /* kalau jalur diawali NEFROOT_DARI, ganti awalannya dengan NEFROOT_KE */
@@ -224,7 +367,7 @@ static void belokkan(pid_t pid, struct proses *p, Regs *r, struct iovec *io, con
             }
             return;
         }
-        if (t < 0) snprintf(tamu, sizeof tamu, "%s%s", akar, jalur);
+        if (t < 0 && ke_hp(akar, jalur, tamu, sizeof tamu)) return;
         ke = "";
         tuju = tamu;
     } else {
@@ -272,7 +415,7 @@ static int cari_di_rootfs(pid_t pid, const char *akar, char *jalur, char *hp, si
     if (urai(pid, akar, AT_FDCWD, jalur, 1, tamu, &lompat) != 0) return 0;
     if (jalur[0] == '/' || lompat) strcpy(jalur, tamu);
     if (jalur[0] != '/') snprintf(hp, maks, "/proc/%d/cwd/%s", pid, jalur);
-    else snprintf(hp, maks, "%s%s", sistem(jalur) ? "" : akar, jalur);
+    else if (ke_hp(akar, jalur, hp, maks)) return 0;
     return access(hp, F_OK) == 0;
 }
 
@@ -360,6 +503,55 @@ static int belok_tulis(pid_t pid, struct proses *p, Regs *r, struct iovec *io, l
     return ada;
 }
 
+/* bind/connect socket Unix bernama: alamatnya dibelokkan ke dalam rootfs.
+ * Socket abstrak dan jaringan biasa dibiarkan. */
+static void belokkan_soket(pid_t pid, struct proses *p, Regs *r, struct iovec *io) {
+    const char *akar = getenv("NEFROOT_ROOT");
+    size_t awal = offsetof(struct sockaddr_un, sun_path);
+    size_t panjang = (size_t) *argumen(r, 2);
+    unsigned long asal = *argumen(r, 1);
+    if (!akar || !*akar || !asal || panjang <= awal || panjang > sizeof(struct sockaddr_un)) return;
+
+    union { long kata[32]; struct sockaddr_un un; } s;
+    memset(&s, 0, sizeof s);
+    for (size_t i = 0; i * sizeof(long) < panjang; i++) {
+        errno = 0;
+        s.kata[i] = ptrace(PTRACE_PEEKDATA, pid, (void *) (asal + i * sizeof(long)), NULL);
+        if (errno) return;
+    }
+    if (s.un.sun_family != AF_UNIX || !s.un.sun_path[0]) return;
+
+    char jalur[sizeof s.un.sun_path + 1], hp[1024];
+    size_t n = strnlen(s.un.sun_path, panjang - awal);
+    memcpy(jalur, s.un.sun_path, n);
+    jalur[n] = 0;
+    int t = terjemah(pid, akar, AT_FDCWD, jalur, NOMOR(*r) == SYS_connect, hp, sizeof hp);
+    if (t == 0) return;
+
+    p->asli = asal;
+    p->asli2 = panjang;
+    p->jawab = t < 0 ? -EACCES : 0;
+    if (t == 1 && strlen(hp) >= sizeof s.un.sun_path) p->jawab = -ENAMETOOLONG;
+
+    if (p->jawab) {
+        *argumen(r, 2) = 0; /* kernel menolak; kode galat dibetulkan setelahnya */
+    } else {
+        memset(&s, 0, sizeof s);
+        s.un.sun_family = AF_UNIX;
+        strcpy(s.un.sun_path, hp); /* panjangnya sudah diperiksa */
+        unsigned long baru = (SP(*r) - 256 - sizeof s) & ~15UL;
+        for (size_t i = 0; i < sizeof s / sizeof(long); i++)
+            if (ptrace(PTRACE_POKEDATA, pid, (void *) (baru + i * sizeof(long)), (void *) s.kata[i]) < 0) return;
+        *argumen(r, 1) = baru;
+        size_t total = awal + strlen(hp) + 1;
+        *argumen(r, 2) = total > sizeof(struct sockaddr_un) ? sizeof(struct sockaddr_un) : total;
+    }
+    if (ptrace(PTRACE_SETREGSET, pid, (void *) NT_PRSTATUS, io) == 0) {
+        p->diganti = 5;
+        CATAT("%d soket %s -> %s\n", pid, jalur, p->jawab ? "(ditolak)" : hp);
+    }
+}
+
 /* kembalikan argumen setelah syscall; di arm64 argumen 0 sudah berisi hasil */
 static void pulihkan(struct proses *p, Regs *r) {
     for (int i = 0; i < p->nm; i++) {
@@ -402,7 +594,7 @@ static int periksa_berkas(const char *hp, char *interp, size_t maks, char *arg, 
     return jenis;
 }
 
-#define MAKS_ARG 500
+#define MAKS_ARG 16384
 
 /* execve program dinamis di rootfs: jalankan loader rootfs dengan program sebagai argumen */
 static int lewat_loader(pid_t pid, struct proses *p, Regs *r, struct iovec *io, const char *asal) {
@@ -429,7 +621,7 @@ static int lewat_loader(pid_t pid, struct proses *p, Regs *r, struct iovec *io, 
     snprintf(ld, sizeof ld, "%s", interp);
     if (!cari_di_rootfs(pid, akar, ld, loader, sizeof loader)) return 0;
 
-    unsigned long lama[MAKS_ARG];
+    static unsigned long lama[MAKS_ARG];
     int jumlah = 0;
     for (;;) {
         errno = 0;
@@ -481,6 +673,9 @@ static int lewat_loader(pid_t pid, struct proses *p, Regs *r, struct iovec *io, 
     ARG2(*r) = alamat;
     if (ptrace(PTRACE_SETREGSET, pid, (void *) NT_PRSTATUS, io) != 0) return 0;
     p->diganti = 3;
+    char penuh[512];
+    int lompat;
+    if (urai(pid, akar, AT_FDCWD, prog, 1, penuh, &lompat) == 0) strcpy(p->exe_baru, penuh);
     CATAT("%d loader %s\n", pid, prog);
     return 1;
 }
@@ -495,8 +690,14 @@ static void betulkan_getcwd(pid_t pid, struct proses *p, Regs *r, struct iovec *
     ssize_t n = readlink(tautan, asli, sizeof asli - 1);
     if (n < 0) return;
     asli[n] = 0;
-    if (!di_bawah(asli, akar)) return;
-    const char *tamu = asli[strlen(akar)] ? asli + strlen(akar) : "/";
+    const struct ikat *k = cari_ikat(asli, 1);
+    char gabung[PATH_MAX + 256];
+    const char *tamu = gabung;
+    if (k)
+        snprintf(gabung, sizeof gabung, "%s%s", k->tamu, asli + strlen(k->hp));
+    else if (di_bawah(asli, akar))
+        tamu = asli[strlen(akar)] ? asli + strlen(akar) : "/";
+    else return;
     size_t panjang = strlen(tamu) + 1;
     if (panjang > p->asli2) {
         HASIL(*r) = -ERANGE;
@@ -594,28 +795,167 @@ static void betulkan_nlink(pid_t pid, unsigned long buf) {
     }
 }
 
-static void palsukan(pid_t pid, struct proses *p, Regs *r, struct iovec *io) {
+static int baca32(pid_t pid, unsigned long alamat, unsigned int *nilai) {
+    unsigned long dasar = alamat & ~7UL;
+    errno = 0;
+    long kata = ptrace(PTRACE_PEEKDATA, pid, (void *) dasar, NULL);
+    if (errno) return -1;
+    memcpy(nilai, (char *) &kata + (alamat - dasar), sizeof *nilai);
+    return 0;
+}
+
+static int salah_satu(unsigned int x, const unsigned int *id) {
+    return x == id[0] || x == id[1] || x == id[2];
+}
+
+/* tiru aturan kernel untuk set*id; hasil 0 atau -errno */
+static long atur_identitas(pid_t pid, struct proses *p) {
+    long n = p->terakhir;
+    struct identitas *d = &p->id;
+    int root = d->u[1] == 0;
+    const unsigned int kosong = (unsigned int) -1;
+    unsigned int a = p->a[0], b = p->a[1], c = p->a[2];
+
+    if (n == SYS_setgroups) {
+        int jumlah = (int) p->a[0];
+        unsigned int grup[MAKS_GRUP];
+        if (!root) return -EPERM;
+        if (jumlah < 0 || jumlah > 65536) return -EINVAL;
+        if (jumlah > MAKS_GRUP) jumlah = MAKS_GRUP;
+        for (int i = 0; i < jumlah; i++)
+            if (baca32(pid, p->a[1] + i * 4, &grup[i])) return -EFAULT;
+        memcpy(d->grup, grup, jumlah * sizeof *grup);
+        d->jumlah = jumlah;
+        return 0;
+    }
+
+    unsigned int *id = (n == SYS_setuid || n == SYS_setreuid || n == SYS_setresuid) ? d->u : d->g;
+    if (n == SYS_setuid || n == SYS_setgid) {
+        if (root) id[0] = id[1] = id[2] = a;
+        else if (a == id[0] || a == id[2]) id[1] = a;
+        else return -EPERM;
+    } else if (n == SYS_setreuid || n == SYS_setregid) {
+        if (!root && ((a != kosong && a != id[0] && a != id[1]) ||
+                      (b != kosong && !salah_satu(b, id)))) return -EPERM;
+        unsigned int lama = id[0];
+        if (a != kosong) id[0] = a;
+        if (b != kosong) id[1] = b;
+        if (a != kosong || (b != kosong && b != lama)) id[2] = id[1];
+    } else {
+        unsigned int baru[3] = {a, b, c};
+        for (int i = 0; i < 3; i++)
+            if (!root && baru[i] != kosong && !salah_satu(baru[i], id)) return -EPERM;
+        for (int i = 0; i < 3; i++)
+            if (baru[i] != kosong) id[i] = baru[i];
+    }
+    return 0;
+}
+
+static int jalur_kernel(pid_t pid, int dirfd, unsigned long alamat, char *hp, size_t maks);
+
+/* pemilik hasil chown diingat di atribut berkas, supaya bertahan antar sesi */
+#define ATRIBUT_MILIK "user.nefroot.milik"
+#ifndef AT_EMPTY_PATH
+#define AT_EMPTY_PATH 0x1000
+#endif
+
+static int baca_milik(const char *hp, int ikuti, unsigned int *milik) {
+    ssize_t n = ikuti ? getxattr(hp, ATRIBUT_MILIK, milik, 8) : lgetxattr(hp, ATRIBUT_MILIK, milik, 8);
+    return n == 8;
+}
+
+/* -1 berarti tidak diubah, seperti chown asli */
+static void simpan_milik(const char *hp, int ikuti, unsigned int uid, unsigned int gid) {
+    struct stat s;
+    unsigned int milik[2] = {0, 0};
+    if (ikuti ? stat(hp, &s) : lstat(hp, &s)) return;
+    if (S_ISLNK(s.st_mode)) return;
+    baca_milik(hp, ikuti, milik);
+    if (uid != (unsigned int) -1) milik[0] = uid;
+    if (gid != (unsigned int) -1) milik[1] = gid;
+    /* atribut user butuh izin tulis: pinjam sebentar untuk berkas baca-saja */
+    int pinjam = !(s.st_mode & S_IWUSR) && !chmod(hp, (s.st_mode & 07777) | S_IWUSR);
+    int h = ikuti ? setxattr(hp, ATRIBUT_MILIK, milik, sizeof milik, 0)
+                  : lsetxattr(hp, ATRIBUT_MILIK, milik, sizeof milik, 0);
+    if (h) CATAT("milik %s gagal disimpan: %s\n", hp, strerror(errno));
+    if (pinjam) chmod(hp, s.st_mode & 07777);
+}
+
+/* jalur berkas yang kena stat atau chown; dipanggil sebelum argumen dikembalikan */
+static int sasaran(pid_t pid, struct proses *p, Regs *r, char *hp, size_t maks, int *ikuti) {
+    long n = p->terakhir;
+    int flag = 0, di = 1;
+    *ikuti = 1;
+    if (n == SYS_fstat || n == SYS_fchown) {
+        snprintf(hp, maks, "/proc/%d/fd/%d", pid, (int) p->a[0]);
+        return 1;
+    }
+#ifdef SYS_chown
+    if (n == SYS_chown || n == SYS_lchown) {
+        *ikuti = n == SYS_chown;
+        return !jalur_kernel(pid, AT_FDCWD, *argumen(r, 0), hp, maks);
+    }
+#endif
+    if (n == SYS_newfstatat) flag = (int) p->a[3];
+    else if (n == SYS_fchownat) flag = (int) p->a[4];
+#ifdef SYS_statx
+    else if (n == SYS_statx) flag = (int) p->a[2];
+#endif
+    else return 0;
+    char awal[2];
+    baca_teks(pid, *argumen(r, di), awal, sizeof awal);
+    if (!*argumen(r, di) || !awal[0]) {
+        if (!(flag & AT_EMPTY_PATH)) return 0;
+        if ((int) p->a[0] == AT_FDCWD) snprintf(hp, maks, "/proc/%d/cwd", pid);
+        else snprintf(hp, maks, "/proc/%d/fd/%d", pid, (int) p->a[0]);
+        return 1;
+    }
+    *ikuti = !(flag & AT_SYMLINK_NOFOLLOW);
+    return !jalur_kernel(pid, (int) p->a[0], *argumen(r, di), hp, maks);
+}
+
+static void catat_milik(long n, const struct proses *p, const char *hp, int ikuti) {
+    int i = n == SYS_fchownat ? 2 : 1;
+    simpan_milik(hp, ikuti, (unsigned int) p->a[i], (unsigned int) p->a[i + 1]);
+}
+
+static void palsukan(pid_t pid, struct proses *p, Regs *r, struct iovec *io, const char *hp, int ikuti) {
     long n = p->terakhir, hasil = (long) HASIL(*r);
     unsigned long buf = 0;
     size_t di_uid = offsetof(struct stat, st_uid), di_gid = offsetof(struct stat, st_gid);
 
-    if (n == SYS_getgid || n == SYS_getegid || ganti_identitas(n) ||
-        (ganti_pemilik(n) && hasil == -EPERM)) {
+    struct identitas *d = &p->id;
+    long jawab = -1;
+    if (n == SYS_getuid) jawab = d->u[0];
+    else if (n == SYS_geteuid) jawab = d->u[1];
+    else if (n == SYS_getgid) jawab = d->g[0];
+    else if (n == SYS_getegid) jawab = d->g[1];
+    if (jawab >= 0 || ganti_identitas(n)) {
+        if (jawab < 0) jawab = p->jawab = atur_identitas(pid, p);
+        HASIL(*r) = jawab;
+        ptrace(PTRACE_SETREGSET, pid, (void *) NT_PRSTATUS, io);
+        return;
+    }
+    if (ganti_pemilik(n) && (hasil == 0 || hasil == -EPERM)) {
+        if (hp) catat_milik(n, p, hp, ikuti);
         HASIL(*r) = 0;
         ptrace(PTRACE_SETREGSET, pid, (void *) NT_PRSTATUS, io);
         return;
     }
-    /* ukuran 1 ditolak kernel kalau grup aslinya lebih banyak, tetap dipalsukan */
-    if (n == SYS_getgroups && (hasil >= 0 || (hasil == -EINVAL && (int) p->a[0] > 0))) {
-        /* satu grup saja: root */
-        if (p->a[0]) tulis32(pid, p->a[1], 0);
-        HASIL(*r) = 1;
+    if (n == SYS_getgroups) {
+        int muat = (int) p->a[0];
+        long h = d->jumlah;
+        if (muat < 0 || (muat && muat < d->jumlah)) h = -EINVAL;
+        else if (muat)
+            for (int i = 0; i < d->jumlah; i++) tulis32(pid, p->a[1] + i * 4, d->grup[i]);
+        HASIL(*r) = h;
         ptrace(PTRACE_SETREGSET, pid, (void *) NT_PRSTATUS, io);
         return;
     }
     if (hasil != 0) return;
     if (n == SYS_getresuid || n == SYS_getresgid) {
-        for (int i = 0; i < 3; i++) tulis32(pid, p->a[i], 0);
+        unsigned int *id = n == SYS_getresuid ? d->u : d->g;
+        for (int i = 0; i < 3; i++) tulis32(pid, p->a[i], id[i]);
         return;
     }
     if (n == SYS_fstat) buf = p->a[1];
@@ -628,8 +968,14 @@ static void palsukan(pid_t pid, struct proses *p, Regs *r, struct iovec *io) {
     }
 #endif
     if (!buf) return;
-    jadikan_root(pid, buf + di_uid, getuid());
-    jadikan_root(pid, buf + di_gid, getgid());
+    unsigned int milik[2], asli;
+    if (hp && baca_milik(hp, ikuti, milik) && !baca32(pid, buf + di_uid, &asli) && asli == getuid()) {
+        tulis32(pid, buf + di_uid, milik[0]);
+        tulis32(pid, buf + di_gid, milik[1]);
+    } else {
+        jadikan_root(pid, buf + di_uid, getuid());
+        jadikan_root(pid, buf + di_gid, getgid());
+    }
     if (n == SYS_fstat || n == SYS_newfstatat) betulkan_nlink(pid, buf);
 }
 
@@ -696,6 +1042,50 @@ static void salin_link(pid_t pid, struct proses *p, Regs *r, struct iovec *io) {
     ptrace(PTRACE_SETREGSET, pid, (void *) NT_PRSTATUS, io);
 }
 
+static int pakai_seccomp; /* mati kalau NEFROOT_SECCOMP=0 */
+
+#if defined(__aarch64__)
+#define ARSITEKTUR AUDIT_ARCH_AARCH64
+#else
+#define ARSITEKTUR AUDIT_ARCH_X86_64
+#endif
+
+/* daftar syscall yang harus dilihat nefroot; sisanya langsung jalan di kernel */
+static int pasang_saringan(void) {
+    static const long dasar[] = {
+        SYS_chdir, SYS_execve, SYS_openat, SYS_faccessat, SYS_newfstatat, SYS_readlinkat,
+#ifdef SYS_statx
+        SYS_statx,
+#endif
+#ifdef SYS_faccessat2
+        SYS_faccessat2,
+#endif
+#ifdef SYS_chown
+        SYS_chown, SYS_lchown,
+#endif
+        SYS_fchown, SYS_fchownat, SYS_fstat, SYS_getcwd, SYS_socket, SYS_bind, SYS_connect,
+        SYS_getuid, SYS_geteuid, SYS_getgid, SYS_getegid, SYS_getresuid, SYS_getresgid,
+        SYS_getgroups, SYS_setuid, SYS_setgid, SYS_setreuid, SYS_setregid,
+        SYS_setresuid, SYS_setresgid, SYS_setgroups,
+    };
+    size_t nd = sizeof dasar / sizeof *dasar, nt = sizeof daftar_tulis / sizeof *daftar_tulis;
+    static struct sock_filter f[512];
+    int n = 0;
+    f[n++] = (struct sock_filter) BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, arch));
+    f[n++] = (struct sock_filter) BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, ARSITEKTUR, 1, 0);
+    f[n++] = (struct sock_filter) BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | ENOSYS);
+    f[n++] = (struct sock_filter) BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, nr));
+    for (size_t i = 0; i < nd + nt; i++) {
+        long nr = i < nd ? dasar[i] : daftar_tulis[i - nd].nr;
+        f[n++] = (struct sock_filter) BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, (unsigned int) nr, 0, 1);
+        f[n++] = (struct sock_filter) BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_TRACE);
+    }
+    f[n++] = (struct sock_filter) BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
+    struct sock_fprog prog = {(unsigned short) n, f};
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)) return -1;
+    return prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &prog);
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) {
         fprintf(stderr, "pakai: %s program [argumen]\n", argv[0]);
@@ -711,8 +1101,11 @@ int main(int argc, char **argv) {
         }
         setenv("NEFROOT_ROOT", nyata, 1);
     }
+    if (akar && *akar && baca_ikatan(nyata)) return 1;
     const char *log = getenv("NEFROOT_LOG");
     catat = log && !strcmp(log, "1");
+    const char *saring = getenv("NEFROOT_SECCOMP");
+    pakai_seccomp = !saring || strcmp(saring, "0");
     pid_t pid = fork();
     if (pid < 0) {
         perror("fork");
@@ -734,6 +1127,10 @@ int main(int argc, char **argv) {
             _exit(126);
         }
         raise(SIGSTOP);
+        if (pakai_seccomp && pasang_saringan()) {
+            perror("seccomp (coba NEFROOT_SECCOMP=0)");
+            _exit(126);
+        }
         execvp(argv[1], argv + 1);
         perror("execvp");
         _exit(127);
@@ -743,9 +1140,10 @@ int main(int argc, char **argv) {
     if (waitpid(pid, &status, 0) < 0 || !WIFSTOPPED(status)) return 1;
     ptrace(PTRACE_SETOPTIONS, pid, NULL,
            (void *) (PTRACE_O_TRACESYSGOOD | PTRACE_O_TRACEEXEC | PTRACE_O_EXITKILL |
-                     PTRACE_O_TRACEFORK | PTRACE_O_TRACEVFORK | PTRACE_O_TRACECLONE));
+                     PTRACE_O_TRACEFORK | PTRACE_O_TRACEVFORK | PTRACE_O_TRACECLONE |
+                     (pakai_seccomp ? (long) PTRACE_O_TRACESECCOMP : 0L)));
     cari(pid)->baru = 0;
-    ptrace(PTRACE_SYSCALL, pid, NULL, NULL);
+    ptrace(pakai_seccomp ? PTRACE_CONT : PTRACE_SYSCALL, pid, NULL, NULL);
 
     for (;;) {
         pid_t w = waitpid(-1, &status, __WALL);
@@ -760,7 +1158,7 @@ int main(int argc, char **argv) {
         struct proses *p = cari(w);
         if (!p) { fprintf(stderr, "tabel proses penuh\n"); return 1; }
         int kirim = 0;
-        if (WSTOPSIG(status) == (SIGTRAP | 0x80)) {
+        if (WSTOPSIG(status) == (SIGTRAP | 0x80) || status >> 16 == PTRACE_EVENT_SECCOMP) {
             Regs r;
             struct iovec io = {&r, sizeof r};
             if (ptrace(PTRACE_GETREGSET, w, (void *) NT_PRSTATUS, &io) == 0) {
@@ -768,6 +1166,7 @@ int main(int argc, char **argv) {
                 if (p->masuk) {
                     long n = NOMOR(r);
                     p->terakhir = n;
+                    p->jawab = 0;
                     /* audit kernel diblokir Android: jawab keluarga socket tidak didukung */
                     if (n == SYS_socket && (int) ARG1(r) == AF_NETLINK && (int) ARG3(r) == NETLINK_AUDIT) {
                         ARG1(r) = -1;
@@ -782,13 +1181,29 @@ int main(int argc, char **argv) {
                         char jalur[512];
                         baca_teks(w, jalur_di_arg1(n) ? ARG1(r) : ARG2(r), jalur, sizeof jalur);
                         CATAT("%d [%ld] jalur %s\n", w, n, jalur);
+                        if (n == SYS_execve) p->exe_baru[0] = 0;
+                        const char *exe = n != SYS_readlinkat && perlu_ikuti(&r) ? exe_milik(p, jalur) : NULL;
+                        if (exe) snprintf(jalur, sizeof jalur, "%s", exe);
                         if (!(n == SYS_execve && lewat_loader(w, p, &r, &io, jalur)))
                             belokkan(w, p, &r, &io, jalur);
+                    } else if (n == SYS_bind || n == SYS_connect) {
+                        belokkan_soket(w, p, &r, &io);
                     } else if (!belok_tulis(w, p, &r, &io, n)) {
                         CATAT("%d [%ld] %s\n", w, n, nama(n));
                     }
+                }
+                char sasar[1200];
+                int ikuti = 1, ada = 0;
+                if (!p->masuk) ada = sasaran(w, p, &r, sasar, sizeof sasar, &ikuti);
+                if (p->masuk) {
                 } else if (p->diganti == 4) {
                     pulihkan(p, &r);
+                    ptrace(PTRACE_SETREGSET, w, (void *) NT_PRSTATUS, &io);
+                    p->diganti = 0;
+                } else if (p->diganti == 5) {
+                    *argumen(&r, 1) = p->asli;
+                    *argumen(&r, 2) = p->asli2;
+                    if (p->jawab) HASIL(r) = p->jawab;
                     ptrace(PTRACE_SETREGSET, w, (void *) NT_PRSTATUS, &io);
                     p->diganti = 0;
                 } else if (p->diganti) {
@@ -808,12 +1223,9 @@ int main(int argc, char **argv) {
                     p->diganti = 0;
                 } else if (p->terakhir == SYS_getcwd) {
                     betulkan_getcwd(w, p, &r, &io);
-                } else if (p->terakhir == SYS_getuid || p->terakhir == SYS_geteuid) {
-                    HASIL(r) = 0;
-                    if (ptrace(PTRACE_SETREGSET, w, (void *) NT_PRSTATUS, &io) < 0)
-                        perror("setregset");
                 }
-                if (!p->masuk) palsukan(w, p, &r, &io);
+                if (!p->masuk && p->terakhir == SYS_readlinkat) betulkan_exe(w, p, &r, &io);
+                if (!p->masuk) palsukan(w, p, &r, &io, ada ? sasar : NULL, ikuti);
             }
             p->masuk = !p->masuk;
         } else if (WSTOPSIG(status) == SIGSYS) {
@@ -821,20 +1233,50 @@ int main(int argc, char **argv) {
             Regs r;
             struct iovec io = {&r, sizeof r};
             if (ptrace(PTRACE_GETREGSET, w, (void *) NT_PRSTATUS, &io) == 0) {
+                /* syscall yang ditolak Android tidak lewat saringan kita: catat di sini */
+                siginfo_t si;
+                if (pakai_seccomp && ptrace(PTRACE_GETSIGINFO, w, NULL, &si) == 0) {
+                    p->terakhir = si.si_syscall;
+                    for (int i = 0; i < 5; i++) p->a[i] = *argumen(&r, i);
+                    p->jawab = 0;
+                }
+                if (p->terakhir == SYS_accept) {
+                    /* Android cuma mengizinkan accept4: mundur satu instruksi, ulangi */
+#ifdef __aarch64__
+                    r.pc -= 4;
+                    r.regs[8] = SYS_accept4;
+#else
+                    r.rip -= 2;
+                    r.rax = SYS_accept4;
+#endif
+                    *argumen(&r, 3) = 0;
+                    ptrace(PTRACE_SETREGSET, w, (void *) NT_PRSTATUS, &io);
+                    CATAT("%d accept diulang sebagai accept4\n", w);
+                } else {
                 int sukses = ganti_identitas(p->terakhir) || ganti_pemilik(p->terakhir);
                 CATAT("%d seccomp menolak %ld, dijawab %s\n", w, p->terakhir,
                         sukses ? "berhasil" : "ENOSYS");
-                HASIL(r) = sukses ? 0 : -ENOSYS;
+                /* kalau stop keluar belum lewat, identitas diatur di sini */
+                if ((pakai_seccomp || !p->masuk) && ganti_identitas(p->terakhir)) p->jawab = atur_identitas(w, p);
+                HASIL(r) = ganti_identitas(p->terakhir) ? p->jawab : sukses ? 0 : -ENOSYS;
                 ptrace(PTRACE_SETREGSET, w, (void *) NT_PRSTATUS, &io);
+                }
             }
             p->masuk = 1;
             p->diganti = 0;
+        } else if (status >> 16 == PTRACE_EVENT_EXEC) {
+            /* exec berhasil; kalau yang exec sebuah thread, pid-nya berganti jadi pid utama */
+            unsigned long lama = w;
+            ptrace(PTRACE_GETEVENTMSG, w, NULL, &lama);
+            struct proses *asal = cari((pid_t) lama);
+            if (asal) memmove(p->exe, asal->exe_baru, sizeof p->exe);
         } else if (status >> 16 == 0) {
             /* SIGSTOP pertama dari proses anak jangan diteruskan */
             if (!(p->baru && WSTOPSIG(status) == SIGSTOP)) kirim = WSTOPSIG(status);
         }
         p->baru = 0;
-        ptrace(PTRACE_SYSCALL, w, NULL, (void *) (long) kirim);
+        /* dengan saringan, stop keluar cuma diminta kalau ada syscall yang ditunggu */
+        ptrace(pakai_seccomp && p->masuk ? PTRACE_CONT : PTRACE_SYSCALL, w, NULL, (void *) (long) kirim);
     }
     return kode;
 }
