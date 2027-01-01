@@ -51,9 +51,9 @@ Kompilasi dan jendela pertama bisa butuh beberapa detik di nefroot.
 ## Struktur proyek
 
     app/src/main/java/editor/app/   source Java
-    app/src/main/cpp/               ptyexec.c
+    app/src/main/cpp/               ptyexec.c, nefroot.c, nsh.c
     app/src/main/res/               resource
-    app/src/main/assets/            aset, proot, template
+    app/src/main/assets/            aset, template
     app/src/test/java/editor/app/   tes
     tools/                          alat bantu template dan ikon
     build.sh                        build APK
@@ -69,16 +69,15 @@ Build dilakukan di Termux dari folder utama repo:
     bash build.sh
 
 Hasilnya `build/editor.apk`. DEX dibuat oleh NefDex, bukan d8.
-Jangan pernah meng-commit keystore. Biner proot dan libtalloc di
-`app/src/main/assets/pd` berasal dari proyek aslinya, lihat THIRD_PARTY.md.
+Jangan pernah meng-commit keystore.
 
 ## Catatan
 
 - targetSdk 28, jadi untuk GitHub dan sideload, bukan Play Store.
 - Gunakan kunci penandatanganan yang sama di tiap rilis, kalau
   tidak pengguna harus uninstall dulu saat update.
-- Komponen pihak ketiga: proot (GPL) dan libtalloc (LGPL).
-  Lisensi lengkap ada di THIRD_PARTY.md.
+- Terminal Linux dijalankan dengan nefroot, buatan sendiri, tanpa proot.
+  Komponen pihak ketiga ada di THIRD_PARTY.md.
 
 ## Pasang plugin lewat apt
 
