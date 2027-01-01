@@ -87,7 +87,7 @@ static void baca_teks(pid_t pid, unsigned long alamat, char *buf, size_t maks) {
 #define MAKS_GRUP 32
 struct identitas { unsigned int u[3], g[3], grup[MAKS_GRUP]; int jumlah; };
 
-struct proses { pid_t pid; int masuk, baru; long terakhir; int diganti; unsigned long asli, asli2; int nm, idx[2]; unsigned long simpan[2]; unsigned long a[5]; struct identitas id; long jawab; char exe[512], exe_baru[512]; };
+struct proses { pid_t pid; int masuk, baru; long terakhir; int diganti; unsigned long asli, asli2; int nm, idx[2]; unsigned long simpan[2]; unsigned long a[5]; struct identitas id; long jawab; char exe[512], exe_baru[512]; unsigned long ucred; unsigned int ucred_uid, ucred_gid; int lawan_fd; unsigned int lawan_pid; };
 static struct proses tabel[256];
 
 /* proses atau thread baru mewarisi identitas induknya */
@@ -549,6 +549,91 @@ static void belokkan_soket(pid_t pid, struct proses *p, Regs *r, struct iovec *i
     if (ptrace(PTRACE_SETREGSET, pid, (void *) NT_PRSTATUS, io) == 0) {
         p->diganti = 5;
         CATAT("%d soket %s -> %s\n", pid, jalur, p->jawab ? "(ditolak)" : hp);
+    }
+}
+
+static void tulis32(pid_t pid, unsigned long alamat, unsigned int nilai);
+static int baca32(pid_t pid, unsigned long alamat, unsigned int *nilai);
+
+/* kredensial socket Unix (dipakai D-Bus): kernel hanya menerima uid asli */
+#ifndef SCM_CREDENTIALS
+#define SCM_CREDENTIALS 2
+#endif
+#ifndef SO_PEERCRED
+#define SO_PEERCRED 17
+#endif
+#ifndef SO_PEERGROUPS
+#define SO_PEERGROUPS 59
+#endif
+
+static int baca_kata(pid_t pid, unsigned long alamat, unsigned long *nilai) {
+    errno = 0;
+    *nilai = ptrace(PTRACE_PEEKDATA, pid, (void *) alamat, NULL);
+    return errno ? -1 : 0;
+}
+
+/* sebelum sendmsg: ganti uid/gid palsu di pesan dengan yang asli */
+static void betulkan_kirim(pid_t pid, struct proses *p, Regs *r) {
+    unsigned long msg = *argumen(r, 1), kendali, panjang;
+    p->ucred = 0;
+    if (!msg || baca_kata(pid, msg + offsetof(struct msghdr, msg_control), &kendali) ||
+        baca_kata(pid, msg + offsetof(struct msghdr, msg_controllen), &panjang)) return;
+    if (!kendali || panjang > 4096) return;
+    for (unsigned long geser = 0; geser + sizeof(struct cmsghdr) <= panjang;) {
+        unsigned long besar;
+        unsigned int level, jenis;
+        if (baca_kata(pid, kendali + geser, &besar) ||
+            baca32(pid, kendali + geser + offsetof(struct cmsghdr, cmsg_level), &level) ||
+            baca32(pid, kendali + geser + offsetof(struct cmsghdr, cmsg_type), &jenis)) return;
+        if (besar < sizeof(struct cmsghdr) || besar > panjang - geser) return;
+        if (level == SOL_SOCKET && jenis == SCM_CREDENTIALS && besar >= sizeof(struct cmsghdr) + 12) {
+            unsigned long data = kendali + geser + sizeof(struct cmsghdr);
+            if (baca32(pid, data + 4, &p->ucred_uid) || baca32(pid, data + 8, &p->ucred_gid)) return;
+            tulis32(pid, data + 4, getuid());
+            tulis32(pid, data + 8, getgid());
+            p->ucred = data;
+            p->diganti = 6;
+            CATAT("%d sendmsg: ucred %u diganti asli\n", pid, p->ucred_uid);
+            return;
+        }
+        geser += (besar + sizeof(long) - 1) & ~(sizeof(long) - 1);
+    }
+}
+
+/* setelah getsockopt: lawan bicara tampil dengan identitas palsunya */
+static void betulkan_peer(pid_t pid, struct proses *p, Regs *r) {
+    if ((long) HASIL(*r) != 0 || (int) p->a[1] != SOL_SOCKET) return;
+    int fd = (int) p->a[0], opsi = (int) p->a[2];
+    if (opsi != SO_PEERCRED && opsi != SO_PEERGROUPS) return;
+
+    /* PEERGROUPS tidak memberi pid: pakai pid dari PEERCRED sebelumnya di fd yang sama */
+    unsigned int lawan = 0, uid = 0, panjang;
+    unsigned long buf = p->a[3];
+    if (baca32(pid, p->a[4], &panjang)) return;
+    if (opsi == SO_PEERCRED) {
+        if (panjang < 12 || baca32(pid, buf, &lawan) || baca32(pid, buf + 4, &uid)) return;
+        struct identitas *d = NULL;
+        for (int i = 0; i < 256; i++)
+            if (lawan && tabel[i].pid == (pid_t) lawan) d = &tabel[i].id;
+        if (d) {
+            tulis32(pid, buf + 4, d->u[1]);
+            tulis32(pid, buf + 8, d->g[1]);
+        } else if (uid == getuid()) {
+            /* proses dari sesi nefroot lain: anggap root, sama seperti pemilik berkas */
+            tulis32(pid, buf + 4, 0);
+            tulis32(pid, buf + 8, 0);
+        }
+        p->lawan_fd = fd;
+        p->lawan_pid = lawan;
+    } else {
+        struct identitas *d = NULL;
+        for (int i = 0; i < 256; i++)
+            if (p->lawan_fd == fd && p->lawan_pid && tabel[i].pid == (pid_t) p->lawan_pid)
+                d = &tabel[i].id;
+        int jumlah = d ? d->jumlah : 1;
+        if (panjang < jumlah * 4u) return;
+        for (int i = 0; i < jumlah; i++) tulis32(pid, buf + i * 4, d ? d->grup[i] : 0);
+        tulis32(pid, p->a[4], jumlah * 4);
     }
 }
 
@@ -1064,6 +1149,7 @@ static int pasang_saringan(void) {
         SYS_chown, SYS_lchown,
 #endif
         SYS_fchown, SYS_fchownat, SYS_fstat, SYS_getcwd, SYS_socket, SYS_bind, SYS_connect,
+        SYS_sendmsg, SYS_getsockopt,
         SYS_getuid, SYS_geteuid, SYS_getgid, SYS_getegid, SYS_getresuid, SYS_getresgid,
         SYS_getgroups, SYS_setuid, SYS_setgid, SYS_setreuid, SYS_setregid,
         SYS_setresuid, SYS_setresgid, SYS_setgroups,
@@ -1188,6 +1274,8 @@ int main(int argc, char **argv) {
                             belokkan(w, p, &r, &io, jalur);
                     } else if (n == SYS_bind || n == SYS_connect) {
                         belokkan_soket(w, p, &r, &io);
+                    } else if (n == SYS_sendmsg) {
+                        betulkan_kirim(w, p, &r);
                     } else if (!belok_tulis(w, p, &r, &io, n)) {
                         CATAT("%d [%ld] %s\n", w, n, nama(n));
                     }
@@ -1199,6 +1287,10 @@ int main(int argc, char **argv) {
                 } else if (p->diganti == 4) {
                     pulihkan(p, &r);
                     ptrace(PTRACE_SETREGSET, w, (void *) NT_PRSTATUS, &io);
+                    p->diganti = 0;
+                } else if (p->diganti == 6) {
+                    tulis32(w, p->ucred + 4, p->ucred_uid);
+                    tulis32(w, p->ucred + 8, p->ucred_gid);
                     p->diganti = 0;
                 } else if (p->diganti == 5) {
                     *argumen(&r, 1) = p->asli;
@@ -1225,6 +1317,7 @@ int main(int argc, char **argv) {
                     betulkan_getcwd(w, p, &r, &io);
                 }
                 if (!p->masuk && p->terakhir == SYS_readlinkat) betulkan_exe(w, p, &r, &io);
+                if (!p->masuk && p->terakhir == SYS_getsockopt) betulkan_peer(w, p, &r);
                 if (!p->masuk) palsukan(w, p, &r, &io, ada ? sasar : NULL, ikuti);
             }
             p->masuk = !p->masuk;
