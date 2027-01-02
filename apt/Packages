@@ -15,7 +15,7 @@ Maintainer: NefZx <zxnef72-boop@users.noreply.github.com>
 Description: Info singkat sistem untuk terminal ApkEditor
 Filename: ./nef-info_1.0.1_all.deb
 Size: 1272
-SHA256: 1160ee632ab5276962e90b695f02bf1d5a44f360f02dc2871c2aa0c74bc83533
+SHA256: d38a220b87cdae80a4059036f96eb64e711f4349d5f062b7c49a3a008b556719
 
 Package: nefzx
 Version: 1.1.2
@@ -24,5 +24,15 @@ Maintainer: zxnef72-boop <zxnef72-boop@users.noreply.github.com>
 Description: NefZx
 Filename: ./nefzx_1.1.2_all.deb
 Size: 744
-SHA256: 3427e8a2ed8987845b71409466f87ad430a42a664f2b1b7a9421af5c7d4b52f4
+SHA256: 2ca076865655726694ca0b5a96e7e9e75b70c8dd0ee6a8944bb31fe6da5ccc20
+
+Package: netra-ai
+Version: 1.0.0
+Architecture: arm64
+Maintainer: NefZx <zxnef72-boop@users.noreply.github.com>
+Depends: ca-certificates
+Description: Netra CLI, toolkit terminal dengan AI, plugin Lua, dan builder
+Filename: ./netra-ai_1.0.0_arm64.deb
+Size: 3496984
+SHA256: e1a54557f70a8f85ca7ff391e0bcf7372bdaa02628cf19071c8a0acb564e4ac2
 

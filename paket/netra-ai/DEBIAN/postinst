@@ -1,0 +1,2 @@
+#!/bin/sh
+chmod 755 /usr/lib/netra-ai/netra-ai

@@ -1,0 +1,6 @@
+Package: netra-ai
+Version: 1.0.0
+Architecture: arm64
+Maintainer: NefZx <zxnef72-boop@users.noreply.github.com>
+Depends: ca-certificates
+Description: Netra CLI, toolkit terminal dengan AI, plugin Lua, dan builder
